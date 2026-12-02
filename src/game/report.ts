@@ -38,19 +38,22 @@ export function buildReport(snap: Snapshot): DayReport {
     .filter(([, status]) => status === "연동 대기")
     .map(([dept]) => `${roomOf(dept).name} — ${BLOCK_NEED[dept] ?? "외부 연동"} 대기로 오늘 진행 불가`);
 
-  const decisions = snap.approved
-    ? ["TOP 1 콘텐츠 제작 승인 — 대본·제작까지 진행 완료"]
-    : snap.approvalPending
-      ? ["TOP 1 콘텐츠 승인 여부 (결재 대기 중)"]
-      : ["오늘 대표 결재 안건 없음"];
+  const done = snap.orders.filter((o) => o.status === "완료");
+  const open = snap.orders.filter((o) => o.status === "대기" || o.status === "진행 중" || o.status === "보고 중");
+  const held = snap.orders.filter((o) => o.status === "보류");
+
+  const decisions = done.length
+    ? done.map((o) => `${roomOf(o.deptId).name} — “${o.text}” 완료 (${o.time} 지시 → ${o.doneTime} 보고)`)
+    : ["아직 완료된 지시 없음"];
 
   const next = [
-    ...risks.map((risk) => `${risk.split(" — ")[0]}: 연동 완료되면 즉시 재가동`),
-    snap.approved ? "제작된 콘텐츠 업로드 및 성과 기록" : "TOP 3 재검토",
+    ...open.map((o) => `${roomOf(o.deptId).name} — “${o.text}” (${o.status})`),
+    ...held.map((o) => `${roomOf(o.deptId).name} — “${o.text}” (연동 대기로 보류)`),
   ];
+  if (!next.length) next.push("남은 지시 없음 — 대표 지시 대기");
 
   return {
-    title: `${snap.clock} ${COMPANY.reportName} 일일 브리핑`,
+    title: `${snap.clock} ${COMPANY.reportName} 지시 처리 보고`,
     clock: snap.clock,
     phase: snap.phase,
     counts: {

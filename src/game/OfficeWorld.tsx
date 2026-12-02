@@ -3,7 +3,6 @@ import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import type { Agent, Company, DeptStatus, Snapshot } from "./sim";
 import {
   CEO_ROOM,
-  ENTRANCE,
   MEETING_ROOM,
   PROPS,
   ROOMS,
@@ -130,20 +129,19 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
   const hotRoom = useMemo(() => {
     if (snap.spotlight) return snap.spotlight; // 대표 지시로 지목된 방 우선
     if (snap.meetingTitle) return MEETING_ROOM.id;
-    if (snap.phaseIndex >= 11) return CEO_ROOM.id;
+    if (snap.reporting) return CEO_ROOM.id; // 팀장이 대표실로 보고하러 오는 중
     const working = Object.entries(snap.deptStatus).find(([, status]) => status === "진행 중");
     return working?.[0] ?? null;
-  }, [snap.spotlight, snap.meetingTitle, snap.phaseIndex, snap.deptStatus]);
+  }, [snap.spotlight, snap.meetingTitle, snap.reporting, snap.deptStatus]);
 
-  /** 카메라가 비출 지점 — 회의실 > 대표실 > 작업 중인 부서 > 출근 시 입구 */
+  /** 카메라가 비출 지점 — 지목된 방 > 회의실 > 대표실(보고) > 작업 중인 부서 */
   const focus = useMemo(() => {
     if (hotRoom) {
       const room = roomOf(hotRoom);
       return { x: (room.x + room.w / 2) * TILE, y: (room.y + room.h / 2) * TILE };
     }
-    if (snap.phaseIndex <= 1) return { x: ENTRANCE.x * TILE, y: (ENTRANCE.y - 6) * TILE };
     return null;
-  }, [hotRoom, snap.phaseIndex]);
+  }, [hotRoom]);
 
   const register = useCallback((id: string, el: HTMLDivElement | null) => {
     if (el) agentRefs.current.set(id, el);

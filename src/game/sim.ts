@@ -1,19 +1,17 @@
 // 라이브 오피스 시뮬레이션 엔진
-// 직원 상태머신 + A* 이동 + 회의 엔진 + 하루 시나리오 스크립트
+// 직원 상태머신 + A* 이동 + 회의 엔진 + 대표 지시(온디맨드) 업무 처리
+// 매일 자동 출근하는 루틴은 없습니다. 대표가 ceo.console 에 지시할 때만 해당 팀이 일합니다.
 
 import { findPath } from "./pathfinding";
-import { CEO, DEPT_BRIEF, DEPT_LEAD, STAFF, type StaffSeed } from "./staff";
+import { BLOCK_NEED, CEO, DEPT_BRIEF, DEPT_LEAD, STAFF, type StaffSeed } from "./staff";
 import {
   CEO_REPORT_SPOT,
   CEO_SEAT,
   COLS,
   DEPT_ROOMS,
-  ENTRANCE,
   LOUNGE_ROOM,
   MEETING_SEATS,
-  doorApproach,
   roomOf,
-  walkable,
   type Pt,
 } from "./world";
 
@@ -36,7 +34,6 @@ const WALK_SPEED = 3.6; // tiles / sec
  * 사내 시계는 '시뮬레이션 시간' 기준으로 흐른다 — 시뮬 1초 = 1.6분.
  * 배속을 올리면 시계도 같이 빨라지므로, 몇 배속으로 보든 하루는 07:00 → 약 17:00으로 끝난다.
  */
-const SIM_MIN_PER_SEC = 1.6;
 /** ⏭ 건너뛰기(터보)일 때의 배속 */
 const TURBO_SPEED = 10;
 
@@ -96,6 +93,17 @@ export type ChatEntry = {
   text: string;
 };
 
+/** 대표 지시 한 건 */
+export type OrderStatus = "대기" | "진행 중" | "보고 중" | "완료" | "보류";
+export type Order = {
+  id: number;
+  deptId: string;
+  text: string;
+  status: OrderStatus;
+  time: string;
+  doneTime: string | null;
+};
+
 type Slot = {
   gen: Generator<number | (() => boolean), void, void> | null;
   wait: number;
@@ -123,25 +131,16 @@ export type Snapshot = {
   focusMode: boolean;
   spotlight: string | null;
   busyWithOrder: boolean;
+  orders: Order[];
+  activeOrders: number;
+  reporting: string | null;
 };
 
-const PHASES = [
-  "출근 대기",
-  "07:00 전사 출근",
-  "시장조사",
-  "브랜드 분석",
-  "아이디어 10개",
-  "브랜드 QA",
-  "TOP 3 선정",
-  "대표 승인 대기",
-  "대본 작성",
-  "릴스·캐러셀 제작",
-  "Notion 저장",
-  "김비서 브리핑",
-  "업무 종료",
-];
+/** 온디맨드 모드의 상태 표시 (하루 단계 대신 사용) */
+const PHASES = ["대기 중 · 지시를 기다려요", "지시 처리 중"];
 
-const BLOCKED_DEPTS = new Set(["brand", "partner", "finance"]);
+/** company.config.ts 의 PENDING_INTEGRATIONS 에 적힌 팀 = 연동 대기 */
+const BLOCKED_DEPTS = new Set(Object.keys(BLOCK_NEED));
 
 /** 연동 대기 부서가 멈춰 있는 진짜 이유 */
 const BLOCK_REASON: Record<string, string> = {
@@ -192,7 +191,14 @@ export class Company {
   chat: ChatEntry[] = [];
   focusMode = false;
   spotlight: string | null = null;
+  /** 대표 지시 목록 */
+  orders: Order[] = [];
 
+  private orderSeq = 0;
+  /** 부서별 지시 처리 장면 — 여러 팀이 동시에 일할 수 있다 */
+  private orderSlots = new Map<string, Slot>();
+  /** 지금 대표실에 보고하러 와 있는 부서 (보고 자리는 한 명씩) */
+  private reporter: string | null = null;
   private spotlightUntil = 0;
   private elapsed = 0;
   private approvalSince: number | null = null;
@@ -214,8 +220,8 @@ export class Company {
     this.agentById.clear();
     this.log = [];
     this.logSeq = 0;
-    this.clockMinutes = 7 * 60;
-    this.running = false;
+    this.syncClock();
+    this.running = true;
     this.paused = false;
     this.dayComplete = false;
     this.phaseIndex = 0;
@@ -233,14 +239,25 @@ export class Company {
     this.spotlightUntil = 0;
     this.elapsed = 0;
     this.approvalSince = null;
+    this.orders = [];
+    this.orderSeq = 0;
+    this.orderSlots.clear();
+    this.reporter = null;
 
     const seats = new Map<string, Pt[]>();
     for (const room of DEPT_ROOMS) seats.set(room.id, room.desks.map((d) => d.seat));
 
     for (const seed of STAFF) {
       const pool = seats.get(seed.deptId);
-      const home = pool?.shift() ?? { x: ENTRANCE.x, y: ENTRANCE.y - 2 };
-      this.spawn(seed, home, { x: ENTRANCE.x, y: ENTRANCE.y });
+      const home = pool?.shift() ?? { ...CEO_REPORT_SPOT };
+      // 출퇴근 없이 처음부터 자기 자리에 앉아 대기한다
+      this.spawn(seed, home, home);
+    }
+    for (const agent of this.agents) {
+      agent.status = "대기";
+      agent.anim = "sit";
+      agent.facing = "up";
+      agent.taskLabel = "지시 대기";
     }
     this.spawn(CEO, CEO_SEAT, CEO_SEAT);
 
@@ -252,8 +269,12 @@ export class Company {
     for (const room of DEPT_ROOMS) {
       this.deptStatus[room.id] = BLOCKED_DEPTS.has(room.id) ? "연동 대기" : "대기";
     }
-    this.pushLog("🎀", "대표실 준비 완료. 출근 버튼을 기다리는 중이에요.", "lav");
-    this.pushChat("staff", "김세리", "대표님, 비서실장 김세리입니다. 궁금한 건 여기에 바로 물어보세요.");
+    this.pushLog("🎀", "사무실 오픈. 전원 자리에서 대표님 지시를 기다리는 중이에요.", "lav");
+    this.pushChat(
+      "staff",
+      "김세리",
+      "대표님, 비서실장 김세리입니다. 저희는 대표님이 지시하실 때만 움직여요.\n예: “시장조사팀 이번 주 트렌드 조사해줘” / “전체 업무 시작해” / “현황 보고”",
+    );
   }
 
   private spawn(seed: StaffSeed, home: Pt, at: Pt) {
@@ -287,6 +308,12 @@ export class Company {
   pushLog(icon: string, text: string, tone = "pink") {
     this.log.unshift({ id: this.logSeq++, time: this.clockText(), icon, text, tone });
     if (this.log.length > 60) this.log.pop();
+  }
+
+  /** 시계는 실제 서울 시간을 따른다 */
+  private syncClock() {
+    const now = new Date();
+    this.clockMinutes = (now.getUTCHours() * 60 + now.getUTCMinutes() + 9 * 60) % (24 * 60);
   }
 
   clockText() {
@@ -348,191 +375,119 @@ export class Company {
     return this.agents.filter((a) => a.deptId === deptId && a.rank !== "ceo");
   }
 
-  // ── 하루 시나리오 ─────────────────────────────────────────
+  // ── 대표 지시(온디맨드) ─────────────────────────────────
+  /** 처음 상태로 되돌린다 (전원 자리 대기) */
   start() {
-    if (this.running) return;
     this.reset();
-    this.running = true;
-    this.main.gen = this.dayScript();
   }
 
-  private *dayScript(): Generator<number | (() => boolean), void, void> {
-    // ① 07:00 출근
-    this.phaseIndex = 1;
-    this.pushLog("🚪", "07:00 자동 출근을 시작합니다. AI 직원 32명 입장!", "yellow");
-    const workers = this.agents.filter((a) => a.rank !== "ceo");
-    this.lock(workers);
-    for (const agent of workers) {
-      this.enqueue(
-        agent,
-        { k: "status", s: "출근 중" },
-        { k: "wait", dur: Math.random() * 6 },
-        { k: "fn", fn: () => this.say(agent, rand(["좋은 아침이에요!", "출근합니다 ✨", "오늘도 화이팅!", "커피부터…"]), 2.4) },
-        { k: "walk", to: agent.home },
-        { k: "face", dir: "up" },
-        { k: "anim", a: "sit" },
-        { k: "status", s: "대기" },
+  private newOrder(deptId: string, text: string, status: OrderStatus) {
+    const order: Order = { id: this.orderSeq++, deptId, text, status, time: this.clockText(), doneTime: null };
+    this.orders.push(order);
+    if (this.orders.length > 40) this.orders.shift();
+    return order;
+  }
+
+  private activeOrders(deptId?: string) {
+    return this.orders.filter(
+      (o) => (o.status === "대기" || o.status === "진행 중" || o.status === "보고 중") && (!deptId || o.deptId === deptId),
+    );
+  }
+
+  /** 한 팀에 지시를 맡긴다. 이미 일하는 중이면 뒤에 줄을 세운다 */
+  private assign(deptId: string, text: string, quiet = false) {
+    const room = roomOf(deptId);
+    const lead = this.agentById.get(DEPT_LEAD[deptId].id)!;
+    const speaker = `${lead.name} · ${room.name}`;
+
+    if (BLOCKED_DEPTS.has(deptId)) {
+      this.newOrder(deptId, text, "보류");
+      this.say(lead, "연동부터 필요해요…", 3);
+      this.pushChat(
+        "staff",
+        speaker,
+        `${BLOCK_REASON[deptId] ?? `${BLOCK_NEED[deptId] ?? "외부 연동"}이 아직 안 돼 있어서 진행할 수 없어요.`}\n(company.config.ts 의 PENDING_INTEGRATIONS 에서 이 팀을 빼면 바로 일할 수 있어요.)`,
       );
+      this.pushLog("⏸", `${room.name}: 연동 대기라 지시 보류 — “${text}”`, "lav");
+      return false;
     }
-    yield this.allFree(workers);
-    this.unlock(workers);
-    this.pushLog("✅", "전원 착석 완료. 오늘 업무를 시작합니다.", "mint");
-    yield 0.6;
 
-    const seri = this.agentById.get("secretary-lead")!;
-    this.stand(seri);
-    this.say(seri, "대표님, 오늘 업무 시작합니다.", 2.6);
-    yield 1.6;
-    this.sitAtDesk(seri);
+    const ahead = this.activeOrders(deptId).length;
+    this.newOrder(deptId, text, "대기");
+    if (!this.orderSlots.has(deptId)) {
+      this.orderSlots.set(deptId, { gen: this.orderScene(deptId), wait: 0, until: null });
+    }
+    this.say(lead, ahead ? "이것 끝나고 바로 할게요!" : "네, 대표님! 바로 시작할게요.", 2.8);
+    if (!quiet) {
+      this.pushChat(
+        "staff",
+        speaker,
+        ahead
+          ? `지금 하던 일 끝나면 바로 이어서 할게요. (앞에 ${ahead}건 대기)`
+          : `네, 대표님! ‘${text}’ 바로 시작하겠습니다. 끝나면 대표실로 보고드리러 갈게요.`,
+      );
+      this.spotlightRoom(deptId, 6);
+    }
+    this.pushLog("🎤", `대표 지시 → ${room.name}: “${text}”`, "yellow");
+    return true;
+  }
 
-    // ② 시장조사
-    this.phaseIndex = 2;
-    yield* this.runDept("research", "AI 뉴스·공식 출처 검증", 6.5, "오늘 검증된 후보 5개를 뽑았어요.");
-
-    // ③ 브랜드 분석 — 연동 대기라 라운지로
-    this.phaseIndex = 3;
-    const bora = this.agentById.get("brand-lead")!;
-    this.stand(bora);
-    this.say(bora, "Instagram 미연동이라 수치는 못 만들어요.", 3);
-    this.pushLog("🧬", "브랜드 인텔리전스팀: Instagram 미연동 → 분석값을 만들지 않고 기록만 남김", "lav");
-    this.goto(bora, rand(LOUNGE_ROOM.loiter), "휴식");
-    this.enqueue(bora, { k: "wait", dur: 4 }, { k: "fn", fn: () => this.say(bora, "연결되면 바로 돌립니다.", 2.4) });
-    this.sitAtDesk(bora);
-    this.pushLog("💌", "파트너십·재무팀: Gmail·재무 파일 연동 전이라 오늘은 대기합니다.", "lav");
-
-    // ④ 회의 1 — 시장조사 → 전략1 → QA 인수인계
-    yield* this.meeting(
-      "오늘의 후보 인수인계",
-      ["research-lead", "strategy1-lead", "qa-lead"],
-      [
-        ["research-lead", "오늘 검증된 후보 5개예요. 전부 공식 출처 확인했어요."],
-        ["strategy1-lead", "좋아요. 콘텐츠 각도 10개로 풀게요."],
-        ["qa-lead", "DNA랑 최근 7일 중복부터 확인할게요."],
-      ],
+  private assignAll(text: string) {
+    const targets = DEPT_ROOMS.map((room) => room.id).filter((id) => !BLOCKED_DEPTS.has(id));
+    for (const deptId of targets) this.assign(deptId, text, true);
+    const skipped = DEPT_ROOMS.length - targets.length;
+    this.pushChat(
+      "staff",
+      "김세리",
+      `${targets.length}개 팀에 ‘${text}’ 전달했습니다. 끝나는 팀부터 차례로 대표실에 보고드릴게요.` +
+        (skipped ? `\n(연동 대기 ${skipped}팀은 제외했어요.)` : ""),
     );
+  }
 
-    // ⑤ 아이디어 10개
-    this.phaseIndex = 4;
-    yield* this.runDept("strategy1", "아이디어 10개 · 100점 채점", 7, "10개 만들었고 평균 78점이에요.");
-
-    // ⑥ 브랜드 QA
-    this.phaseIndex = 5;
-    yield* this.runDept("qa", "금칙어·근거·중복 검사", 5.5, "3개 반려, 7개 통과예요.");
-    this.pushLog("🛡️", "QA 반려 3건: 근거 링크 없음 / 최근 7일 중복 / 오늘 행동 누락", "lav");
-
-    // ⑦ TOP 3 선정
-    this.phaseIndex = 6;
-    const areum = this.agentById.get("strategy1-lead")!;
-    this.stand(areum);
-    this.say(areum, "TOP 3 정리했어요. 1위는 92점!", 3);
-    this.pushLog("💡", "콘텐츠 전략 1팀: TOP 3 확정 (1위 92점 · AI 회사 구축기)", "pink");
-    yield 1.8;
-    this.sitAtDesk(areum);
-
-    // ⑧ 대표 승인 회의
-    this.phaseIndex = 7;
-    this.deptStatus.strategy2 = "승인 대기";
-    this.approvalPending = true;
-    this.turbo = false; // 대표 결정 지점에서는 즉시 정상 속도로 돌아온다
-    this.meetingTitle = "TOP 3 대표 승인";
-    this.pushLog("📋", "대표 승인 대기: 오늘 결정할 안건 1개가 회의실에 올라왔어요.", "yellow");
-
-    const approvers = ["strategy1-lead", "strategy2-lead", "secretary-lead"].map((id) => this.agentById.get(id)!);
+  /** 부서 하나의 지시 처리: 업무 → 팀장이 대표실로 보고 → 다음 지시 */
+  private *orderScene(deptId: string): Generator<number | (() => boolean), void, void> {
+    const room = roomOf(deptId);
+    const crew = this.deptAgents(deptId);
+    const lead = this.agentById.get(DEPT_LEAD[deptId].id)!;
     const ceo = this.agentById.get("ceo")!;
-    this.lock([...approvers, ceo]);
-    approvers.forEach((agent, i) => {
-      this.stand(agent);
-      const seat = this.bookSeat(agent, i);
-      this.goto(agent, seat, "회의 중");
-      this.enqueue(agent, { k: "face", dir: seat.y < 7 ? "down" : "up" }, { k: "anim", a: "sit" });
-    });
-    const ceoSeat = this.bookSeat(ceo, 3);
-    this.enqueue(
-      ceo,
-      { k: "anim", a: "idle" },
-      { k: "status", s: "회의 중" },
-      { k: "walk", to: ceoSeat },
-      { k: "face", dir: ceoSeat.y < 7 ? "down" : "up" },
-      { k: "anim", a: "sit" },
-    );
-    yield this.allFree([...approvers, ceo]);
 
-    this.say(approvers[0], "TOP 1은 'AI 회사가 나 대신 출근한다면?' 92점이에요.", 3.4);
-    yield 2.4;
-    this.say(approvers[2], "대표님, 오늘 결정하실 건 이거 하나예요.", 3.2);
-    yield 2.2;
-    this.say(ceo, "확인해볼게요.", 2.4);
+    for (;;) {
+      const order = this.orders.find((o) => o.deptId === deptId && o.status === "대기");
+      if (!order) return;
 
-    // 대표가 승인 버튼을 누를 때까지 대기
-    yield () => this.approved;
+      // 회의·브리핑 등 다른 장면에 묶여 있으면 끝날 때까지 기다린다
+      yield () => crew.every((a) => !this.locked.has(a.id));
+      order.status = "진행 중";
+      const label = order.text.length > 22 ? `${order.text.slice(0, 22)}…` : order.text;
+      this.startDept(deptId, label, 6 + Math.random() * 3);
+      yield () => this.deptStatus[deptId] === "완료";
 
-    this.approvalPending = false;
-    this.meetingTitle = null;
-    this.say(ceo, "승인! 이대로 갑시다.", 2.8);
-    this.pushLog("✅", "대표 승인 완료 — TOP 1 콘텐츠 제작을 시작합니다.", "mint");
-    yield 1.6;
-    for (const agent of approvers) {
-      this.releaseSeat(agent);
-      this.stand(agent);
-      this.sitAtDesk(agent);
-    }
-    this.releaseSeat(ceo);
-    this.enqueue(ceo, { k: "anim", a: "idle" }, { k: "walk", to: CEO_SEAT }, { k: "face", dir: "down" }, { k: "anim", a: "sit" }, { k: "status", s: "업무 중" });
-    yield this.allFree([...approvers, ceo]);
-    this.unlock([...approvers, ceo]);
+      // 대표실 보고 (보고 자리는 한 번에 한 팀)
+      order.status = "보고 중";
+      yield () => this.reporter === null && !this.locked.has(lead.id);
+      this.reporter = deptId;
+      this.lock([lead]);
+      this.stand(lead);
+      this.say(lead, "대표님께 보고하러 갑니다.", 2.4);
+      this.goto(lead, CEO_REPORT_SPOT, "보고 중");
+      this.enqueue(lead, { k: "face", dir: "up" });
+      yield this.allFree([lead]);
 
-    // ⑨ 대본 작성
-    this.phaseIndex = 8;
-    yield* this.runDept("strategy2", "릴스·캐러셀 대본 집필", 7, "대본 2종 완성했어요. 결론까지 단정형으로 닫았어요.");
+      lead.anim = "talk";
+      this.say(lead, "지시하신 일 끝났습니다!", 3);
+      order.status = "완료";
+      order.doneTime = this.clockText();
+      this.pushChat("staff", `${lead.name} · ${room.name}`, `‘${order.text}’ 완료했습니다.\n${DEPT_BRIEF[deptId].report}`);
+      this.pushLog("📋", `${room.name} → 대표 보고 완료: “${order.text}”`, "mint");
+      yield 1.4;
+      this.say(ceo, rand(["수고했어요 ✨", "좋아요, 고마워요!", "확인했어요 👍"]), 2.4);
+      yield 1.6;
 
-    // ⑩ 제작 인수인계 → 릴스·캐러셀 동시 작업
-    this.phaseIndex = 9;
-    yield* this.deliver("strategy2-lead", "reels", "릴스 대본 넘길게요. 30초 컷이에요.", "받았어요! 무음컷부터 칠게요.");
-    yield* this.deliver("strategy2-lead", "carousel", "캐러셀 원고예요. 9장 분량!", "표지 3안부터 뽑을게요.");
-
-    this.startDept("reels", "Drive 원본 접수·초안 편집", 8);
-    this.startDept("carousel", "Canva 페이지 복제·텍스트 교체", 8);
-    yield () => this.deptStatus.reels === "완료" && this.deptStatus.carousel === "완료";
-    this.pushLog("🎬", "릴스 초안 1건 · 캐러셀 9장 제작 완료 (원본 마스터는 그대로 보존)", "mint");
-
-    // ⑪ 저장 + 성과 기록
-    this.phaseIndex = 10;
-    this.startDept("ops", "Notion 결과물 저장·자동화 로그", 5);
-    this.startDept("review", "성과·학습점 기록", 5);
-    yield () => this.deptStatus.ops === "완료" && this.deptStatus.review === "완료";
-    this.pushLog("📦", "Notion 결과물 창고에 오늘 산출물 2건 저장 완료", "mint");
-
-    // ⑫ 김비서 브리핑
-    this.phaseIndex = 11;
-    this.lock([seri]);
-    this.stand(seri);
-    this.say(seri, "전사 보고 취합했어요. 대표님께 갑니다.", 3);
-    this.goto(seri, CEO_REPORT_SPOT, "보고 중");
-    this.enqueue(seri, { k: "face", dir: "up" });
-    yield this.allFree([seri]);
-    this.say(seri, "대표님, 오늘 결정할 건 이제 없어요.", 3.2);
-    this.say(ceo, "고생했어요 ✨", 2.6);
-    this.deptStatus.secretary = "완료";
-    this.briefingReady = true;
-    this.onBriefing?.();
-    const stats = this.snapshot().stats;
-    this.pushLog("📋", `김비서 최종 브리핑 완료 — 완료 ${stats.done}팀 · 연동 대기 ${stats.blocked}팀`, "pink");
-    yield 3;
-    this.stand(seri);
-    this.sitAtDesk(seri);
-    yield this.allFree([seri]);
-    this.unlock([seri]);
-
-    this.phaseIndex = 12;
-    this.dayComplete = true;
-    this.running = false;
-    this.pushLog("🎀", "오늘 업무 종료. 직원들이 라운지로 이동합니다.", "yellow");
-
-    for (const agent of workers) {
-      if (Math.random() < 0.45) {
-        this.stand(agent);
-        this.goto(agent, rand(LOUNGE_ROOM.loiter), "휴식");
-      }
+      lead.anim = "idle";
+      this.sitAtDesk(lead);
+      this.reporter = null;
+      yield this.allFree([lead]);
+      this.unlock([lead]);
     }
   }
 
@@ -565,7 +520,8 @@ export class Company {
     const lead = DEPT_LEAD[deptId];
     const agent = lead ? this.agentById.get(lead.id) : null;
     if (agent) this.say(agent, "완료했어요!", 2.4);
-    this.pushLog(roomOf(deptId).icon, `${roomOf(deptId).name} 완료 — ${DEPT_BRIEF[deptId].report}`, "mint");
+    for (const member of this.deptAgents(deptId)) member.taskLabel = "지시 대기";
+    this.pushLog(roomOf(deptId).icon, `${roomOf(deptId).name} 작업 완료 — 팀장이 보고 준비 중`, "mint");
   }
 
   private *runDept(deptId: string, label: string, dur: number, report: string) {
@@ -617,29 +573,6 @@ export class Company {
     this.unlock(crew);
   }
 
-  /** 부서 간 전달 — 직접 걸어가서 말하고 돌아온다 */
-  private *deliver(fromId: string, toDeptId: string, line: string, reply: string) {
-    const from = this.agentById.get(fromId)!;
-    const toLead = this.agentById.get(DEPT_LEAD[toDeptId].id)!;
-    const room = roomOf(toDeptId);
-    const spot = { x: toLead.home.x, y: Math.min(toLead.home.y + 2, room.y + room.h - 2) };
-
-    this.lock([from, toLead]);
-    this.stand(from);
-    this.goto(from, walkable(spot.x, spot.y) ? spot : doorApproach(room), "이동 중");
-    yield this.allFree([from]);
-    from.anim = "talk";
-    this.say(from, line, 3);
-    this.pushLog("🤝", `${from.name} → ${room.name}: “${line}”`, "pink");
-    yield 2;
-    this.say(toLead, reply, 2.8);
-    yield 1.6;
-    from.anim = "idle";
-    this.sitAtDesk(from);
-    yield this.allFree([from]);
-    this.unlock([from, toLead]);
-  }
-
   private stand(agent: Agent) {
     agent.anim = "idle";
     agent.progress = 0;
@@ -677,63 +610,66 @@ export class Company {
     this.pushChat("ceo", CEO.name, text);
     const q = text.toLowerCase();
 
-    // ① 특정 부서·직원 지목
+    const all = /전체|모두|다들|전 부서|전부서|전원/.test(text);
+    const isQuestion = /\?|뭐 ?해|뭐하|어디까지|현황|상황|상태|진행률|왜|늦/.test(text);
+    const isOrder =
+      /해 ?줘|해 ?주세요|하세요|해라|해봐|해 ?놔|시작|만들|정리|작성|조사|찾아|분석|준비|처리|부탁|검토|기획|뽑아|써 ?줘|짜 ?줘|올려 ?줘|체크|확인해|진행시|맡아/.test(
+        text,
+      );
+
+    // ① 특정 부서·직원 지목 → 질문이면 보고, 일이면 그 팀에 지시
     const deptId = this.matchDept(text);
-    if (deptId && !/전체|모두|다들/.test(text)) {
-      this.deptReport(deptId, text);
+    if (deptId && !all) {
+      if (isOrder && !(isQuestion && !/해 ?줘|해 ?주세요/.test(text))) this.assign(deptId, this.stripDept(text, deptId));
+      else this.deptReport(deptId, text);
       return;
     }
 
-    // ② 지시(실제로 동작하는 명령)
+    // ② 운영 명령
     if (/집중|커피 ?금지|딴짓|자리 지켜/.test(text)) return this.setFocusMode(true);
     if (/자유|쉬어|휴식 허용|집중 해제/.test(text)) return this.setFocusMode(false);
     if (/자리로|복귀|착석/.test(text)) return this.recallAll();
     if (/빨리|서둘|속도|급해|당겨/.test(text)) return this.boost();
     if (/회의|모여|소집/.test(text)) return this.convene();
     if (/브리핑|보고하러|올라와/.test(text)) return this.briefNow();
-    if (/승인|오케이|고고|진행해/.test(text) && this.approvalPending) {
-      this.approve();
-      this.pushChat("staff", "김세리", "승인 접수했습니다. 제작팀에 바로 넘길게요.");
-      return;
-    }
     if (/수고|칭찬|잘했|좋아요|고마/.test(text)) return this.cheer();
 
     // ③ 질문(보고)
-    if (/왜|늦|지연|막힘|블로|안 되|안돼|문제/.test(text)) return this.reportDelay();
-    if (/뭐|현황|상황|진행|보고|어디까지|status/.test(q)) return this.reportStatus();
+    if (/왜|늦어|지연|막힘|막혀/.test(text)) return this.reportDelay();
+    if (/뭐|현황|상황|어디까지|보고해|status/.test(q)) return this.reportStatus();
+
+    // ④ 일 지시 — 팀을 안 정하면 전체 또는 비서실이 맡는다
+    if (isOrder) {
+      if (all) return this.assignAll(text);
+      this.assign("secretary", text);
+      return;
+    }
 
     this.pushChat(
       "staff",
       "김세리",
-      "이렇게 물어보시면 제일 빨라요 — “현황 보고” / “왜 늦어져?” / “시장조사팀 뭐해?” / “회의 소집” / “집중 모드” / “지금 브리핑”.",
+      "일을 시키실 땐 “OO팀 ~해줘”처럼 말씀해주세요. 팀을 안 정하시면 비서실이 맡아요.\n그 밖에: “현황 보고” / “회의 소집” / “집중 모드” / “지금 브리핑”.",
     );
   }
 
   // ── 보고 ────────────────────────────────────────────────
   private reportStatus() {
-    if (!this.running && !this.dayComplete) {
-      this.pushChat("staff", "김세리", "아직 출근 전이에요. ‘오늘 업무 시작하기’를 눌러주시면 전원 출근합니다.");
-      return;
-    }
+    const active = this.activeOrders();
+    const lines: string[] = [`지금 ${this.clockText()} · 진행 중인 지시 ${active.length}건이에요.`];
     const working = this.workingDepts();
-    const lines: string[] = [`지금 ${this.clockText()} · ‘${PHASES[this.phaseIndex]}’ 단계입니다.`];
 
     if (working.length) {
-      lines.push(`진행 중: ${working.map((d) => `${roomOf(d).name} ${this.deptProgress(d)}%`).join(" · ")}`);
-    } else if (this.approvalPending) {
-      lines.push("전 부서가 대표님 결재를 기다리는 중입니다.");
-    } else if (this.dayComplete) {
-      lines.push("오늘 업무는 모두 끝났어요.");
-    } else if (this.meetingTitle) {
-      lines.push(`회의 진행 중 — ${this.meetingTitle}`);
-    } else {
-      lines.push("지금은 앞 단계 결과를 넘기는 중이라 잠깐 비어 있어요. 곧 다음 팀이 붙습니다.");
+      lines.push(`작업 중: ${working.map((d) => `${roomOf(d).name} ${this.deptProgress(d)}%`).join(" · ")}`);
     }
+    const queued = active.filter((o) => o.status === "대기");
+    if (queued.length) lines.push(`대기 중인 지시: ${queued.map((o) => `${roomOf(o.deptId).name} “${o.text}”`).join(" · ")}`);
+    const reporting = active.filter((o) => o.status === "보고 중");
+    if (reporting.length) lines.push(`보고하러 가는 중: ${reporting.map((o) => roomOf(o.deptId).name).join(" · ")}`);
+    if (this.meetingTitle) lines.push(`회의 진행 중 — ${this.meetingTitle}`);
+    if (!active.length) lines.push("지금은 전원 자리에서 대기 중이에요. 시키실 일이 있으면 “OO팀 ~해줘”라고 말씀해주세요.");
 
-    const stats = this.snapshot().stats;
-    lines.push(`완료 ${stats.done}팀 · 연동 대기 ${stats.blocked}팀 · 근무 인원 ${this.onDutyCount()}명.`);
-    const next = PHASES[this.phaseIndex + 1];
-    if (next && !this.dayComplete) lines.push(`다음 순서는 ‘${next}’입니다.`);
+    const done = this.orders.filter((o) => o.status === "완료").length;
+    lines.push(`오늘 완료한 지시 ${done}건 · 연동 대기 ${this.snapshot().stats.blocked}팀.`);
 
     this.pushChat("staff", "김세리", lines.join("\n"));
     this.speakSecretary("현황 정리해서 올렸어요.");
@@ -774,7 +710,7 @@ export class Company {
 
     if (!lines.length) {
       lines.push(
-        this.running ? "지연 없습니다. 대기 중인 병목도 없어요." : "아직 출근 전이라 진행할 업무가 없어요.",
+        this.activeOrders().length ? "지연 없습니다. 대기 중인 병목도 없어요." : "지금은 맡은 지시가 없어서 다들 대기 중이에요.",
       );
     }
     this.pushChat("staff", "김세리", lines.join("\n"));
@@ -791,17 +727,23 @@ export class Company {
     if (status === "진행 중") {
       lines.push(`${this.deptTaskLabel(deptId)} 작업 중이에요. 진행률 ${this.deptProgress(deptId)}%.`);
     } else if (status === "완료") {
-      lines.push(`오늘 몫은 끝냈어요. ${DEPT_BRIEF[deptId].report}`);
+      lines.push(
+        this.reporter === deptId || this.activeOrders(deptId).some((o) => o.status === "보고 중")
+          ? "지시하신 일 끝내고 지금 대표실로 보고드리러 가는 중이에요."
+          : "지시하신 일은 다 끝냈어요. 다음 지시 기다리는 중이에요.",
+      );
     } else if (status === "연동 대기") {
       lines.push(BLOCK_REASON[deptId] ?? "외부 연동을 기다리는 중이에요.");
     } else if (status === "승인 대기") {
       lines.push("대표님 결재를 기다리는 중입니다. 승인 주시면 바로 움직여요.");
     } else {
-      lines.push(`앞 단계 결과를 기다리는 중이에요. 오늘 제 일은 ‘${DEPT_BRIEF[deptId].task}’입니다.`);
+      lines.push(`지금은 맡은 지시가 없어서 대기 중이에요. 저희 팀은 ‘${DEPT_BRIEF[deptId].task}’ 담당입니다. 시키실 일 있으면 말씀만 주세요.`);
     }
     lines.push(`팀원 현황: ${crew.map((a) => `${a.name}(${a.status})`).join(" · ")}`);
+    const queued = this.activeOrders(deptId).filter((o) => o.status === "대기");
+    if (queued.length) lines.push(`대기 중인 지시 ${queued.length}건: ${queued.map((o) => `“${o.text}”`).join(" · ")}`);
     if (/왜|늦|지연/.test(question) && status === "대기") {
-      lines.push("저희가 늦는 게 아니라 앞 팀 산출물이 아직 안 왔어요.");
+      lines.push("지시가 들어오면 바로 움직입니다.");
     }
 
     this.pushChat("staff", `${lead.name} · ${room.name}`, lines.join("\n"));
@@ -895,10 +837,10 @@ export class Company {
         status === "진행 중"
           ? `${this.deptTaskLabel(agent.deptId)} ${this.deptProgress(agent.deptId)}% 진행 중입니다.`
           : status === "완료"
-            ? "오늘 몫은 끝냈습니다."
+            ? "지시하신 일 끝냈습니다."
             : status === "연동 대기"
               ? (BLOCK_REASON[agent.deptId] ?? "외부 연동 대기 중입니다.")
-              : "앞 단계 결과를 기다리는 중입니다.";
+              : "지시 대기 중입니다.";
       return [id, text] as [string, string];
     });
     yield* this.meeting("대표 긴급 소집 · 전 부서 한 줄 보고", ids, lines);
@@ -920,6 +862,8 @@ export class Company {
   }
 
   private *briefScene(seri: Agent): Generator<number | (() => boolean), void, void> {
+    yield () => this.reporter === null;
+    this.reporter = "secretary";
     this.lock([seri]);
     this.stand(seri);
     this.say(seri, "대표님께 지금 보고드리러 갑니다.", 3);
@@ -933,6 +877,7 @@ export class Company {
     seri.anim = "idle";
     this.stand(seri);
     this.sitAtDesk(seri);
+    this.reporter = null;
     yield this.allFree([seri]);
     this.unlock([seri]);
   }
@@ -969,8 +914,32 @@ export class Company {
     this.spotlightUntil = this.elapsed + seconds;
   }
 
+  /** 지시 문장에서 앞에 붙은 팀 이름을 떼어낸다 ("시장조사팀 트렌드 조사해줘" → "트렌드 조사해줘") */
+  private stripDept(text: string, deptId: string) {
+    const name = roomOf(deptId).name;
+    const words = [name, name.replace(/팀$/, ""), ...(DEPT_KEYWORDS.find(([id]) => id === deptId)?.[1] ?? [])];
+    for (const word of words) {
+      if (word.length < 2 || !text.startsWith(word)) continue;
+      const rest = text
+        .slice(word.length)
+        // 팀 이름 바로 뒤에 붙은 조사만 뗀다 (띄어 쓴 다음 단어는 건드리지 않음)
+        .replace(/^팀?(에서|에게|한테|은|는|이|가|아|야)?(?=[\s,:·]|$)/, "")
+        .replace(/^[\s,:·]+/, "")
+        .trim();
+      if (rest.length >= 2) return rest;
+    }
+    return text;
+  }
+
   /** 질문에 등장한 부서·이름을 찾아낸다 (구체적인 키워드부터 검사) */
   private matchDept(text: string): string | null {
+    // company.config.ts 의 부서 이름으로 먼저 찾는다 (이름을 바꿔도 동작하도록)
+    const compact = text.replace(/\s/g, "");
+    for (const room of DEPT_ROOMS) {
+      const name = room.name.replace(/\s/g, "");
+      const stem = name.replace(/팀$/, "");
+      if (compact.includes(name) || (stem.length >= 2 && compact.includes(stem))) return room.id;
+    }
     for (const [deptId, words] of DEPT_KEYWORDS) {
       if (words.some((word) => text.includes(word))) return deptId;
     }
@@ -997,14 +966,6 @@ export class Company {
     this.turbo = false;
   }
 
-  /** 대표가 결정할 일이 생길 때까지(또는 업무 종료까지) 단숨에 건너뛴다 */
-  skipToDecision() {
-    if (!this.running || this.approvalPending || this.dayComplete) return;
-    this.turbo = true;
-    this.paused = false;
-    this.pushLog("⏭", "대표 지시: 결정이 필요한 지점까지 건너뜁니다.", "yellow");
-  }
-
   // ── 틱 ──────────────────────────────────────────────────
   tick(rawDt: number) {
     if (this.paused) return;
@@ -1013,7 +974,7 @@ export class Company {
 
     const raw = Math.min(rawDt, 0.05);
     const dt = raw * (this.turbo ? TURBO_SPEED : this.speed);
-    if (this.running) this.clockMinutes += dt * SIM_MIN_PER_SEC;
+    this.syncClock();
 
     this.occupancy.clear();
     for (const agent of this.agents) {
@@ -1023,6 +984,10 @@ export class Company {
     for (const agent of this.agents) this.stepAgent(agent, dt);
     this.runSlot(this.main, dt);
     this.runSlot(this.side, dt);
+    for (const [deptId, slot] of this.orderSlots) {
+      this.runSlot(slot, dt);
+      if (!slot.gen) this.orderSlots.delete(deptId);
+    }
 
     this.elapsed += dt;
     if (this.spotlight && this.elapsed > this.spotlightUntil) this.spotlight = null;
@@ -1227,8 +1192,7 @@ export class Company {
       speed: this.speed,
       turbo: this.turbo,
       dayComplete: this.dayComplete,
-      phase:
-        this.phaseIndex === 7 && this.approved ? "승인 완료 · 자리 복귀" : PHASES[this.phaseIndex] ?? "",
+      phase: this.activeOrders().length ? `${PHASES[1]} · ${this.activeOrders().length}건` : PHASES[0],
       phaseIndex: this.phaseIndex,
       approvalPending: this.approvalPending,
       approved: this.approved,
@@ -1246,7 +1210,10 @@ export class Company {
       chat: this.chat.slice(-24),
       focusMode: this.focusMode,
       spotlight: this.spotlight,
-      busyWithOrder: this.side.gen !== null,
+      busyWithOrder: this.side.gen !== null || this.activeOrders().length > 0,
+      orders: this.orders.slice(-20).map((o) => ({ ...o })),
+      activeOrders: this.activeOrders().length,
+      reporting: this.reporter,
     };
   }
 }

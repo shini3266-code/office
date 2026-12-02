@@ -9,9 +9,9 @@ import {
   type IntegrationStatus,
   type PublishResult,
 } from "./game/report";
-import { Company, PHASES, type Agent, type DeptStatus, type Snapshot } from "./game/sim";
+import { Company, type Agent, type DeptStatus, type Order, type Snapshot } from "./game/sim";
 import { CEO, DEPT_BRIEF, DEPT_LEAD, STAFF } from "./game/staff";
-import { DEPT_ROOMS } from "./game/world";
+import { DEPT_ROOMS, roomOf } from "./game/world";
 import { COMPANY, STORAGE_LINK } from "../company.config";
 
 type View = "live" | "dashboard";
@@ -57,7 +57,6 @@ export default function App() {
   const [view, setView] = useState<View>("live");
   const [selectedId, setSelectedId] = useState<string | null>(null);
   const [follow, setFollow] = useState(true);
-  const [briefing, setBriefing] = useState(false);
   const [filter, setFilter] = useState<"전체" | DeptStatus>("전체");
   const [toast, setToast] = useState("");
   const [integrations, setIntegrations] = useState<IntegrationStatus | null>(null);
@@ -66,7 +65,6 @@ export default function App() {
     result: null,
     error: "",
   });
-  const publishedRef = useRef(false);
 
   useEffect(() => {
     let raf = 0;
@@ -85,11 +83,6 @@ export default function App() {
     };
     raf = requestAnimationFrame(loop);
     return () => cancelAnimationFrame(raf);
-  }, [engine]);
-
-  useEffect(() => {
-    engine.setBriefingHandler(() => setBriefing(true));
-    return () => engine.setBriefingHandler(null);
   }, [engine]);
 
   const showToast = useCallback((message: string) => {
@@ -133,15 +126,6 @@ export default function App() {
     [engine, showToast],
   );
 
-  // 하루가 끝나면 자동으로 한 번 발행한다
-  useEffect(() => {
-    if (snap.dayComplete && !publishedRef.current) {
-      publishedRef.current = true;
-      void sendReport(true);
-    }
-    if (!snap.dayComplete && snap.running) publishedRef.current = false;
-  }, [snap.dayComplete, snap.running, sendReport]);
-
   const askAgent = useCallback(
     (agent: Agent) => {
       engine.command(`${agent.name} 지금 뭐해?`);
@@ -154,16 +138,13 @@ export default function App() {
     [engine],
   );
 
-  const start = () => {
-    engine.start();
-    setBriefing(false);
+  /** 지시창으로 이동해 입력칸에 커서를 둔다 */
+  const goOrder = () => {
     setView("live");
-    showToast("07:00 — AI 직원 32명이 출근합니다 ✨");
-  };
-
-  const approve = () => {
-    engine.approve();
-    showToast("승인 완료! 제작팀이 바로 움직여요");
+    window.setTimeout(() => {
+      document.getElementById("ceo-console")?.scrollIntoView({ behavior: "smooth", block: "center" });
+      (document.getElementById("ceo-console-input") as HTMLInputElement | null)?.focus({ preventScroll: true });
+    }, 60);
   };
 
   const teams = useMemo(
@@ -186,7 +167,7 @@ export default function App() {
 
   const filteredTeams = filter === "전체" ? teams : teams.filter((team) => team.status === filter);
   const selected = selectedId ? engine.agentById.get(selectedId) ?? null : null;
-  const todo = snap.approvalPending ? 1 : 0;
+  const todo = snap.activeOrders;
   const onDuty = engine.agents.filter((a) => a.status !== "출근 전").length;
 
   return (
@@ -209,12 +190,12 @@ export default function App() {
               onClick={() => {
                 setView("live");
                 window.setTimeout(
-                  () => document.getElementById("ceo-approval")?.scrollIntoView({ behavior: "smooth", block: "center" }),
+                  () => document.getElementById("ceo-orders")?.scrollIntoView({ behavior: "smooth", block: "center" }),
                   60,
                 );
               }}
             >
-              📋 대표 할 일 <i>{todo}</i>
+              📋 진행 중 지시 <i>{todo}</i>
             </button>
           </div>
         </nav>
@@ -227,8 +208,7 @@ export default function App() {
             setFollow={setFollow}
             selectedId={selectedId}
             onSelect={onSelect}
-            onStart={start}
-            onApprove={approve}
+            onOrder={goOrder}
             onDuty={onDuty}
             onPublish={() => void sendReport(false)}
             publishBusy={publishState.busy}
@@ -241,8 +221,7 @@ export default function App() {
             filter={filter}
             setFilter={setFilter}
             snap={snap}
-            onStart={start}
-            onApprove={approve}
+            onOrder={goOrder}
             onSelect={(id) => setSelectedId(id)}
             integrations={integrations}
             publishResult={publishState.result}
@@ -269,7 +248,6 @@ export default function App() {
           }}
         />
       ) : null}
-      {briefing ? <BriefingModal snap={snap} onClose={() => setBriefing(false)} /> : null}
       <div className={`toast ${toast ? "show" : ""}`} role="status">
         {toast}
       </div>
@@ -284,8 +262,7 @@ function LiveView({
   setFollow,
   selectedId,
   onSelect,
-  onStart,
-  onApprove,
+  onOrder,
   onDuty,
   onPublish,
   publishBusy,
@@ -297,24 +274,25 @@ function LiveView({
   setFollow: (value: boolean) => void;
   selectedId: string | null;
   onSelect: (agent: Agent) => void;
-  onStart: () => void;
-  onApprove: () => void;
+  onOrder: () => void;
   onDuty: number;
   onPublish: () => void;
   publishBusy: boolean;
   publishResult: PublishResult | null;
 }) {
-  const progress = Math.round((snap.phaseIndex / (PHASES.length - 1)) * 100);
+  const counted = snap.orders.filter((o) => o.status !== "보류");
+  const doneCount = counted.filter((o) => o.status === "완료").length;
+  const progress = counted.length ? Math.round((doneCount / counted.length) * 100) : 0;
 
   return (
     <>
       <header className="live-hero">
         <div>
-          <p className="eyebrow">LIVE OFFICE · 32 AI STAFF · REAL-TIME</p>
+          <p className="eyebrow">LIVE OFFICE · {STAFF.length} AI STAFF · ON-DEMAND</p>
           <h1>
             {COMPANY.titlePrefix} <em className="highlight">{COMPANY.titleAccent}</em>
           </h1>
-          <p>출근하고, 자리에서 일하고, 회의실에 모여 회의하고, 대표실로 보고하러 갑니다.</p>
+          <p>대표님이 지시할 때만 일하고, 일이 끝나면 팀장이 대표실로 보고하러 옵니다.</p>
         </div>
         <div className="live-clock">
           <span>SEOUL</span>
@@ -324,8 +302,8 @@ function LiveView({
       </header>
 
       <section className="live-bar">
-        <button className="btn btn-primary" onClick={onStart} disabled={snap.running}>
-          {snap.running ? "직원들이 일하는 중…" : snap.dayComplete ? "다시 출근시키기" : "오늘 업무 시작하기"}
+        <button className="btn btn-primary" onClick={onOrder}>
+          {snap.activeOrders ? `지시 처리 중… ${snap.activeOrders}건` : "🎤 지시하기"}
         </button>
         <button className="btn btn-ghost" onClick={() => engine.togglePause()}>
           {snap.paused ? "▶ 재생" : "⏸ 일시정지"}
@@ -345,14 +323,6 @@ function LiveView({
                 {value}x
               </button>
             ))}
-            <button
-              className={`skip ${snap.turbo ? "on" : ""}`}
-              onClick={() => engine.skipToDecision()}
-              disabled={!snap.running || snap.approvalPending}
-              title="대표님이 결정할 일이 생길 때까지 단숨에 건너뜁니다"
-            >
-              {snap.turbo ? "건너뛰는 중…" : "⏭ 결정까지"}
-            </button>
           </div>
         </div>
         <button className={`btn btn-ghost ${follow ? "on" : ""}`} onClick={() => setFollow(!follow)}>
@@ -368,7 +338,7 @@ function LiveView({
         </button>
         <div className="live-progress">
           <span>
-            {snap.phase} · {progress}%
+            {snap.phase} · 완료 {doneCount}/{counted.length}
           </span>
           <i>
             <b style={{ width: `${progress}%` }} />
@@ -388,44 +358,7 @@ function LiveView({
         <aside className="live-rail">
           <CeoConsole engine={engine} snap={snap} />
 
-          <section className="win rail-card" id="ceo-approval">
-            <div className="win-bar">
-              <span>✅ ceo.approval</span>
-              <span className="window-controls">—　▢　✕</span>
-            </div>
-            <div className={`win-body approval-body ${snap.approvalPending ? "pending" : ""}`}>
-              {snap.approvalPending ? (
-                <>
-                  <div className="approval-top">
-                    <span className="mini-badge yellow">TOP 1 제안 · 92점</span>
-                    <span className="score blink">결재 대기</span>
-                  </div>
-                  <h3>AI 회사가 매일 아침 나 대신 출근한다면?</h3>
-                  <p>회의실에서 최아름·한도빈·김세리가 대표님을 기다리고 있어요.</p>
-                  <div className="reason-list">
-                    <span>① 실제 구축 과정</span>
-                    <span>② 저장할 운영 구조</span>
-                    <span>③ 날것의 시행착오</span>
-                  </div>
-                  <button className="btn approve-button" onClick={onApprove}>
-                    이 콘텐츠 승인하기
-                  </button>
-                </>
-              ) : (
-                <>
-                  <div className="approval-top">
-                    <span className="mini-badge mint">{snap.approved ? "오늘 결재 완료" : "결재 대기 없음"}</span>
-                  </div>
-                  <h3>{snap.approved ? "승인하신 안으로 제작 중이에요" : "아직 올라온 안건이 없어요"}</h3>
-                  <p>
-                    {snap.approved
-                      ? "대표 승인 이후 원고 → 제작 → 보관까지 이어집니다."
-                      : "업무를 시작하면 콘텐츠 전략팀이 TOP 3를 회의실로 올려요."}
-                  </p>
-                </>
-              )}
-            </div>
-          </section>
+          <OrderBoard snap={snap} />
 
           <section className="win rail-card feed-card">
             <div className="win-bar">
@@ -488,12 +421,59 @@ function LiveView({
 
 const QUICK_ORDERS = [
   { label: "현황 보고", command: "현황 보고해줘" },
-  { label: "왜 늦어져?", command: "왜 늦어지고 있어?" },
+  { label: `${roomOf("research").name} 지시`, command: `${roomOf("research").name} 이번 주 트렌드 조사해줘` },
+  { label: `${roomOf("strategy1").name} 지시`, command: `${roomOf("strategy1").name} 아이디어 10개 뽑아줘` },
+  { label: "전체 업무 시작", command: "전체 오늘 할 일 시작해줘" },
   { label: "회의 소집", command: "전 부서 회의 소집" },
   { label: "지금 브리핑", command: "지금 브리핑 올라와" },
-  { label: "집중 모드", command: "집중 모드" },
-  { label: "속도 올려", command: "속도 좀 올려줘" },
 ];
+
+const ORDER_TONE: Record<Order["status"], string> = {
+  "대기": "lav",
+  "진행 중": "pink",
+  "보고 중": "yellow",
+  "완료": "mint",
+  "보류": "lav",
+};
+
+/** 대표가 내린 지시 목록 (최신순) */
+function OrderBoard({ snap }: { snap: Snapshot }) {
+  const list = [...snap.orders].reverse().slice(0, 8);
+  return (
+    <section className="win rail-card" id="ceo-orders">
+      <div className="win-bar">
+        <span>✅ ceo.orders — 지시 현황</span>
+        <span className="window-controls">—　▢　✕</span>
+      </div>
+      <div className={`win-body approval-body ${snap.activeOrders ? "pending" : ""}`}>
+        <div className="approval-top">
+          <span className={`mini-badge ${snap.activeOrders ? "yellow" : "mint"}`}>
+            {snap.activeOrders ? `진행 중 ${snap.activeOrders}건` : "대기 중"}
+          </span>
+        </div>
+        {list.length ? (
+          <ul className="feed-list">
+            {list.map((order) => (
+              <li key={order.id} className={ORDER_TONE[order.status]}>
+                <b>{order.time}</b>
+                <i>{roomOf(order.deptId).icon}</i>
+                <span>
+                  [{order.status}] {roomOf(order.deptId).name} — {order.text}
+                </span>
+              </li>
+            ))}
+          </ul>
+        ) : (
+          <>
+            <h3>아직 내린 지시가 없어요</h3>
+            <p>직원들은 자리에서 대기 중이에요. 지시창에 “OO팀 ~해줘”라고 쓰면 그 팀이 일을 시작해요.</p>
+          </>
+        )}
+      </div>
+    </section>
+  );
+}
+
 
 function CeoConsole({ engine, snap }: { engine: Company; snap: Snapshot }) {
   const [draft, setDraft] = useState("");
@@ -554,7 +534,8 @@ function CeoConsole({ engine, snap }: { engine: Company; snap: Snapshot }) {
           <input
             value={draft}
             onChange={(event) => setDraft(event.target.value)}
-            placeholder="예: 캐러셀팀 지금 뭐해? / 왜 늦어져?"
+            id="ceo-console-input"
+            placeholder="예: 시장조사팀 트렌드 조사해줘 / 기획 1팀 뭐해?"
             aria-label="대표 지시 입력"
           />
           <button type="submit">지시</button>
@@ -627,52 +608,6 @@ function ProfileModal({
   );
 }
 
-function BriefingModal({ snap, onClose }: { snap: Snapshot; onClose: () => void }) {
-  return (
-    <div className="modal-backdrop" onClick={onClose}>
-      <section
-        className="win team-modal"
-        onClick={(event) => event.stopPropagation()}
-        role="dialog"
-        aria-modal="true"
-        aria-label="김비서 브리핑"
-      >
-        <div className="win-bar">
-          <span>📋 kim_secretary.brief</span>
-          <button className="window-close" onClick={onClose}>
-            ✕
-          </button>
-        </div>
-        <div className="win-body">
-          <p className="brief-date">{snap.clock} · 김세리 비서실장 최종 브리핑</p>
-          <h3>대표님, 오늘 회사 업무가 정리됐어요.</h3>
-          <ul>
-            <li>
-              <span className="dot green" />
-              완료 {snap.stats.done}팀 — 조사·기획·QA·대본·제작·저장까지 마쳤어요
-            </li>
-            <li>
-              <span className="dot green" />
-              대표 승인 1건 반영 — TOP 1 콘텐츠 제작 완료
-            </li>
-            <li>
-              <span className="dot gray" />
-              연동 대기 {snap.stats.blocked}팀 — 외부 서비스 연결이 필요해요
-            </li>
-          </ul>
-          <div className="decision-box">
-            <span className="tiny-label">오늘 대표님이 결정할 것</span>
-            <strong>없습니다. 내일 07:00에 다시 출근할게요 ✨</strong>
-          </div>
-          <button className="btn btn-primary" onClick={onClose}>
-            확인
-          </button>
-        </div>
-      </section>
-    </div>
-  );
-}
-
 type TeamRow = {
   id: string;
   icon: string;
@@ -690,8 +625,7 @@ function DashboardView({
   filter,
   setFilter,
   snap,
-  onStart,
-  onApprove,
+  onOrder,
   onSelect,
   integrations,
   publishResult,
@@ -701,8 +635,7 @@ function DashboardView({
   filter: "전체" | DeptStatus;
   setFilter: (value: "전체" | DeptStatus) => void;
   snap: Snapshot;
-  onStart: () => void;
-  onApprove: () => void;
+  onOrder: () => void;
   onSelect: (id: string) => void;
   integrations: IntegrationStatus | null;
   publishResult: PublishResult | null;
@@ -748,15 +681,15 @@ function DashboardView({
         </div>
         <div className="hero-body">
           <div className="hero-copy">
-            <p className="eyebrow">TODAY · 07:00 AUTO START</p>
+            <p className="eyebrow">ON-DEMAND · 지시할 때만 근무</p>
             <h1>
               오늘 회사가 어떻게 움직이는지 <em className="highlight">한눈에</em> 보여드려요
             </h1>
-            <p>AI는 비서, 결정은 대표님. 12개 팀 32명의 조사부터 제작·저장·브리핑까지 한 흐름으로 관리해요.</p>
+            <p>AI는 비서, 결정은 대표님. 매일 자동으로 출근하지 않고, 대표님이 지시한 팀만 일하고 보고해요.</p>
           </div>
           <div className="hero-actions">
-            <button className="btn btn-primary" onClick={onStart} disabled={snap.running}>
-              {snap.running ? "AI 팀원들이 근무 중…" : "오늘 업무 시작하기"}
+            <button className="btn btn-primary" onClick={onOrder}>
+              {snap.activeOrders ? `지시 처리 중… ${snap.activeOrders}건` : "🎤 지시하러 가기"}
             </button>
             <span className="trust-copy">실제 전송·게시·결제는 대표 승인 후 진행해요</span>
           </div>
@@ -766,7 +699,7 @@ function DashboardView({
       <section className="summary-grid" aria-label="오늘 업무 요약">
         <article className="metric yellow">
           <span>AI 직원</span>
-          <strong>32</strong>
+          <strong>{STAFF.length}</strong>
           <small>STAFF</small>
         </article>
         <article className="metric mint">
@@ -780,9 +713,9 @@ function DashboardView({
           <small>WORKING</small>
         </article>
         <article className="metric lav">
-          <span>대표 확인</span>
-          <strong>{snap.stats.approval}</strong>
-          <small>APPROVAL</small>
+          <span>진행 중 지시</span>
+          <strong>{snap.activeOrders}</strong>
+          <small>ORDERS</small>
         </article>
         <article className="metric white">
           <span>연동 대기</span>
@@ -801,18 +734,18 @@ function DashboardView({
             <div className="win-body">
               <div className="schedule-card">
                 <div>
-                  <span className="tiny-label">NEXT RUN</span>
-                  <strong>매일 오전 7:00</strong>
-                  <p>컴퓨터 지시 없이 하루 업무 시작</p>
+                  <span className="tiny-label">AUTO START</span>
+                  <strong>자동 출근 꺼짐</strong>
+                  <p>대표님이 지시할 때만 해당 팀이 일해요</p>
                 </div>
-                <span className="toggle-on">ON</span>
+                <span className="mini-badge lav">OFF</span>
               </div>
               <div className="flow-list">
-                {PHASES.slice(1, 12).map((item, index) => (
-                  <div className={`flow-row ${snap.phaseIndex > index + 1 ? "past" : ""}`} key={item}>
+                {["대표 지시 (ceo.console)", "담당 팀 배정", "팀 작업", "팀장이 대표실로 보고", "다음 지시 대기"].map((item, index) => (
+                  <div className="flow-row" key={item}>
                     <span>{String(index + 1).padStart(2, "0")}</span>
                     <b>{item}</b>
-                    <i>{snap.phaseIndex === index + 1 ? "●" : snap.phaseIndex > index + 1 ? "✓" : "·"}</i>
+                    <i>·</i>
                   </div>
                 ))}
               </div>
@@ -883,31 +816,7 @@ function DashboardView({
           </section>
 
           <section className="two-col">
-            <section className="win">
-              <div className="win-bar">
-                <span>✅ ceo.approval</span>
-                <span className="window-controls">—　▢　✕</span>
-              </div>
-              <div className="win-body approval-body">
-                <div className="approval-top">
-                  <span className="mini-badge yellow">TOP 1 제안</span>
-                  <span className="score">92점</span>
-                </div>
-                <h3>
-                  AI 회사가 매일 아침
-                  <br />
-                  나 대신 출근한다면?
-                </h3>
-                <p>지금 만들고 있는 시스템 자체를 날것의 성장기로 공개하는 크리에이터 아이덴티티 콘텐츠예요.</p>
-                <button
-                  className={`btn approve-button ${snap.approved ? "approved" : ""}`}
-                  onClick={onApprove}
-                  disabled={!snap.approvalPending}
-                >
-                  {snap.approved ? "승인 완료 · 제작팀 전달됨" : snap.approvalPending ? "이 콘텐츠 승인하기" : "대기 중인 안건 없음"}
-                </button>
-              </div>
-            </section>
+            <OrderBoard snap={snap} />
 
             <section className="win secretary">
               <div className="win-bar">
@@ -915,16 +824,16 @@ function DashboardView({
                 <span className="window-controls">—　▢　✕</span>
               </div>
               <div className="win-body">
-                <p className="brief-date">2026.07.26 · {snap.clock} 현재</p>
-                <h3>{snap.dayComplete ? "대표님, 오늘 업무가 정리됐어요." : "대표님, 현재 진행 상황이에요."}</h3>
+                <p className="brief-date">{new Date().toLocaleDateString("ko-KR")} · {snap.clock} 현재</p>
+                <h3>{snap.activeOrders ? "대표님, 지시하신 일 처리 중이에요." : "대표님, 지금은 대기 중이에요."}</h3>
                 <ul>
                   <li>
                     <span className="dot green" />
-                    {snap.phase} 진행 중 — 완료 {snap.stats.done}팀
+                    {snap.phase} — 완료 지시 {snap.orders.filter((o) => o.status === "완료").length}건
                   </li>
                   <li>
-                    <span className={`dot ${snap.approvalPending ? "yellow" : "green"}`} />
-                    {snap.approvalPending ? "TOP 1 대표 확인 필요" : "대기 중인 결재 없음"}
+                    <span className={`dot ${snap.activeOrders ? "yellow" : "green"}`} />
+                    {snap.activeOrders ? `처리 중인 지시 ${snap.activeOrders}건` : "처리 중인 지시 없음"}
                   </li>
                   <li>
                     <span className="dot gray" />
@@ -932,13 +841,11 @@ function DashboardView({
                   </li>
                 </ul>
                 <div className="decision-box">
-                  <span className="tiny-label">대표님이 오늘 결정할 1개</span>
+                  <span className="tiny-label">다음 할 일</span>
                   <strong>
-                    {snap.approvalPending
-                      ? "TOP 1 콘텐츠를 제작할지 승인해주세요."
-                      : snap.approved
-                        ? "결정 완료! 제작팀이 다음 업무를 진행해요."
-                        : "아직 올라온 안건이 없어요."}
+                    {snap.activeOrders
+                      ? "팀장이 끝나는 대로 대표실로 보고하러 와요."
+                      : "지시창에서 “OO팀 ~해줘”라고 지시해주세요."}
                   </strong>
                 </div>
               </div>
