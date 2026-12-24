@@ -6,12 +6,13 @@ import { ErrorNote, useAction, Win } from "../../ui";
 import AiReview from "./AiReview";
 import BuyForm from "./BuyForm";
 import { dropLocal, keepLocal } from "./drafts";
+import { ResearchFold } from "./ResearchReport";
 import SellForm from "./SellForm";
 import { normalize, review, type Finding } from "./state";
 
 const SAVE_DELAY = 1000;
 
-export default function Editor({ api, data, refresh, toast, id, initial, base, onClose }: Ctx & { id: string; initial: Draft; base: string | null; onClose: () => void }) {
+export default function Editor({ api, data, refresh, toast, now, id, initial, base, onClose }: Ctx & { now: Date; id: string; initial: Draft; base: string | null; onClose: () => void }) {
   const [draft, setDraft] = useState(initial);
   const [saveState, setSaveState] = useState("");
   const [findings, setFindings] = useState<Finding[]>([]);
@@ -90,6 +91,7 @@ export default function Editor({ api, data, refresh, toast, id, initial, base, o
   return (
     <Win title={draft.side === "buy" ? "🖋️ 매수 결재서" : "🖋️ 매도 결재서"}>
       <AiReview data={data} proposalId={id} submittedAt={null} />
+      {draft.side === "buy" ? <ResearchFold data={data} ticker={draft.ticker} now={now} /> : null}
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {draft.side === "buy"
           ? <BuyForm draft={draft} onChange={change} status={data.status} rules={data.rules[0]} />

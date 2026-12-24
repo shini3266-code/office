@@ -1,5 +1,6 @@
 import { seoulTime } from "../../data/time";
 import type { AiReviewRow, CompanyData, ReviewField, ReviewPoint } from "../../data/types";
+import { Sources } from "../../ui";
 import { Memo } from "./Memo";
 
 const FIELDS: Record<ReviewField, string> = {
@@ -13,12 +14,7 @@ const Points = ({ points }: { points: ReviewPoint[] }) => (
       <li key={i}>
         <span className="mini-badge lav">{FIELDS[p.field]}</span> <b>{p.claim}</b>
         <p>{p.detail}</p>
-        {p.sources.map((s, j) => (
-          <p key={j} className="ai-source">
-            🔗 {/^https:\/\//.test(s.url) ? <a className="link-btn" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}{" "}
-            <small>{s.opened ? "원문 확인" : "검색 결과로만 확인"}</small>
-          </p>
-        ))}
+        <Sources sources={p.sources} />
       </li>
     ))}
   </ol>

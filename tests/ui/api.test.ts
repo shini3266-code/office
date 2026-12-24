@@ -48,6 +48,9 @@ test("API가 부르는 이름과 인자가 DB 함수와 일치하고, 열린 함
   await api.reviewerStatus();
   await api.issueReviewerPass();
   await api.revokeReviewerPass();
+  await api.analystStatus();
+  await api.requestResearch("id", "COST", "코스트코", "");
+  await api.cancelResearch("id");
 
   const { rows } = await db.admin.query(
     `select p.proname as name, coalesce(p.proargnames, '{}') as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace

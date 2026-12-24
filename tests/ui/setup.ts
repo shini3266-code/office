@@ -1,7 +1,7 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import type { Api } from "../../src/data/api";
-import type { AiReviewRow, BuyMemo, CashFlow, CompanyData, GrowthStatus, MonthClosing, Position, Promotion, Proposal, Trade } from "../../src/data/types";
+import type { AiReviewRow, BuyMemo, CashFlow, CompanyData, GrowthStatus, MonthClosing, Position, Promotion, Proposal, ResearchRequest, Trade } from "../../src/data/types";
 
 afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); sessionStorage.clear(); location.hash = ""; });
 
@@ -26,7 +26,7 @@ export function companyData(over: Partial<CompanyData> = {}): CompanyData {
     status: { cash: "9000.00", available_cash: "9000.00", equity: "10000.00", equity_krw: null, fx_rate: null, fx_date: null,
       nav: "1000.000000", peak: "1000.000000", all_time_peak: "1000.000000", drawdown_pct: "0.00", buy_blocked: false,
       positions: [], exit_conditions: {}, price_entries: [] },
-    proposals: [], trades: [], cashFlows: [], reviews: [], growth: growthData(), reviewer: reviewerData(), ...over,
+    proposals: [], trades: [], cashFlows: [], reviews: [], growth: growthData(), reviewer: reviewerData(), research: researchData(), ...over,
   };
 }
 
@@ -79,4 +79,26 @@ export const aiReview = (over: Partial<AiReviewRow> = {}): AiReviewRow => ({
       { title: "10-K 공시", url: "https://www.sec.gov/a", opened: true }, { title: "어느 기사", url: "https://news.example.com/b", opened: false }] },
     { field: "exit_conditions", claim: "매도 조건에 숫자가 없다", detail: "얼마나 줄면 파는지 정하지 않았다.", sources: [] },
   ], ...over,
+});
+
+const fact = (text: string, title = "10-K 공시") => ({ text, sources: [{ title, url: "https://data.sec.gov/a", opened: true }] });
+export const researchData = (requests: ResearchRequest[] = [], status: Partial<CompanyData["research"]["status"]> = {}): CompanyData["research"] => ({
+  status: { last_seen_at: "2026-12-24T10:39:00Z", used: 0, month_limit: 10, remaining_today: 2, ...status }, requests,
+});
+export const waitingRequest = (over: Partial<ResearchRequest> = {}): ResearchRequest => ({
+  id: "33333333-3333-4333-8333-333333333333", ticker: "COST", company_name: "코스트코", question: "", created_at: "2026-12-24T00:00:00Z",
+  canceled_at: null, report: null, reported_at: null, ...over,
+});
+export const reportedRequest = (over: Partial<ResearchRequest> = {}): ResearchRequest => waitingRequest({
+  id: "44444444-4444-4444-8444-444444444444", question: "회원비를 올려도 되나?", reported_at: "2026-12-24T10:45:00Z",
+  report: {
+    business: [fact("회원비로 돈을 번다.")],
+    numbers: [
+      { label: "매출", period: "2025 회계연도", value: "2,750억 달러", sources: [{ title: "매출 공시", url: "https://data.sec.gov/rev", opened: true }] },
+      { label: "매출", period: "2026 회계연도", value: "2,900억 달러", sources: [{ title: "매출 공시", url: "https://data.sec.gov/rev", opened: true }] },
+      { label: "순이익", period: "2026 회계연도", value: "80억 달러", sources: [{ title: "이익 공시", url: "https://data.sec.gov/net", opened: true }] },
+    ],
+    events: [{ date: "2026-12-10", text: "분기 실적을 발표했다.", sources: [{ title: "어느 기사", url: "https://news.example.com/b", opened: false }] }],
+    risks: [fact("회원이 줄면 이익이 준다고 밝혔다.")], answer: [fact("지난번 인상 뒤 갱신율은 93%였다.")], missing: ["지역별 갱신율"],
+  }, ...over,
 });

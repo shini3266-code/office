@@ -1,5 +1,6 @@
 import { useCallback, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { errorMessage } from "./data/errors";
+import type { Source } from "./data/types";
 
 /** label을 주면 화면 낭독기가 찾을 수 있는 구역이 된다. */
 export function Win({ title, label, children, className = "" }: { title: string; label?: string; children: ReactNode; className?: string }) {
@@ -51,6 +52,14 @@ export function Select({ label, value, onValue, children }: Base & { children: R
 }
 
 export const ErrorNote = ({ text }: { text: string }) => (text ? <p className="note error" role="alert">{text}</p> : null);
+
+/** AI가 붙인 출처. https 주소만 링크로 만든다. */
+export const Sources = ({ sources }: { sources: Source[] }) => sources.map((s, i) => (
+  <p key={i} className="ai-source">
+    🔗 {/^https:\/\//.test(s.url) ? <a className="link-btn" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}{" "}
+    <small>{s.opened ? "원문 확인" : "검색 결과로만 확인"}</small>
+  </p>
+));
 
 /** 버튼 하나의 처리 상태. 처리 중에 다시 누르면 무시한다. */
 export function useAction() {

@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
-  AccidentCode, AccidentFollowup, AiReviewRow, Backup, BoardMeeting, CashFlow, CashFlowInput, ClosingInput, CompanyData, CompanyStatus, Draft, DrawdownReview,
-  Garden, Goals, GrowthStatus, HoldingInput, HoldingMemo, Letter, MonthClosing, Promotion, Proposal, ReviewerStatus, RoomId, RuleInput, RuleSet, Trade, TradeInput,
+  AccidentCode, AccidentFollowup, AiReviewRow, AnalystStatus, Backup, BoardMeeting, CashFlow, CashFlowInput, ClosingInput, CompanyData, CompanyStatus, Draft, DrawdownReview,
+  Garden, Goals, GrowthStatus, HoldingInput, HoldingMemo, Letter, MonthClosing, Promotion, Proposal, ResearchRequest, ReviewerStatus, RoomId, RuleInput, RuleSet, Trade, TradeInput,
   TradeReview, TradeReviewInput,
 } from "./types";
 
@@ -26,6 +26,7 @@ export const TABLES = {
   board_meetings: { key: "id", columns: "id,user_id,quarter,points,passed,max_drawdown_pct::text,held_at" },
   letters: { key: "id", columns: "id,user_id,quarter,body,written_at,opens_at" },
   ai_reviews: { key: "id", columns: "id,user_id,proposal_id,submitted_at,snapshot,points,created_at" },
+  research_requests: { key: "id", columns: "id,user_id,ticker,company_name,question,created_at,canceled_at,report,reported_at" },
 } as const;
 
 const PAGE = 1000;
@@ -78,6 +79,11 @@ export interface Api {
   /** 새 출입증. 이때만 볼 수 있고, 예전 것은 바로 막힌다. */
   issueReviewerPass(): Promise<string>;
   revokeReviewerPass(): Promise<void>;
+
+  analystStatus(): Promise<AnalystStatus>;
+  /** 같은 번호로 다시 보내도 의뢰는 하나다. */
+  requestResearch(id: string, ticker: string, companyName: string, question: string): Promise<void>;
+  cancelResearch(id: string): Promise<void>;
 }
 
 export function createSupabaseApi(client: SupabaseClient): Api {
@@ -123,11 +129,11 @@ export function createSupabaseApi(client: SupabaseClient): Api {
       if (!company) return null;
       const [
         rules, status, proposals, trades, cashFlows, reviews, growthStatus, closings, tradeReviews, followups, promotions, boards, letters,
-        reviewerStatus, aiReviews,
+        reviewerStatus, aiReviews, analystStatus, research,
       ] = await Promise.all([
         readAll("rule_sets"), this.companyStatus(), readAll("proposals"), readAll("trades"), readAll("cash_flows"), readAll("drawdown_reviews"),
         this.growthStatus(), readAll("month_closings"), readAll("trade_reviews"), readAll("accident_followups"), readAll("promotions"), readAll("board_meetings"),
-        readAll("letters"), this.reviewerStatus(), readAll("ai_reviews"),
+        readAll("letters"), this.reviewerStatus(), readAll("ai_reviews"), this.analystStatus(), readAll("research_requests"),
       ]);
       return {
         company, status,
@@ -146,6 +152,7 @@ export function createSupabaseApi(client: SupabaseClient): Api {
           letters: (letters as Letter[]).sort((a, b) => b.id - a.id),
         },
         reviewer: { status: reviewerStatus, reviews: (aiReviews as AiReviewRow[]).sort((a, b) => b.id - a.id) },
+        research: { status: analystStatus, requests: (research as ResearchRequest[]).sort((a, b) => b.created_at.localeCompare(a.created_at)) },
       };
     },
     async exportAll() {
@@ -189,5 +196,9 @@ export function createSupabaseApi(client: SupabaseClient): Api {
     reviewerStatus: () => call("reviewer_status"),
     issueReviewerPass: () => call("issue_reviewer_pass"),
     revokeReviewerPass: () => call("revoke_reviewer_pass"),
+
+    analystStatus: () => call("analyst_status"),
+    requestResearch: (p_id, p_ticker, p_company_name, p_question) => call("request_research", { p_id, p_ticker, p_company_name, p_question }),
+    cancelResearch: (p_id) => call("cancel_research", { p_id }),
   };
 }

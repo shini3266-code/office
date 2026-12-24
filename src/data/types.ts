@@ -98,14 +98,31 @@ export type Promotion = { id: number; source: "first_closing" | "board"; room_id
 export type BoardMeeting = { id: number; quarter: string; points: number; passed: boolean; max_drawdown_pct: string; held_at: string };
 export type Letter = { id: number; quarter: string; body: string; written_at: string; opens_at: string };
 
+/** opened: 원문을 직접 열어 봤는지 */
+export type Source = { title: string; url: string; opened: boolean };
 export type ReviewField = "reasons" | "why_now" | "why_price" | "why_size" | "bear_cases" | "exit_conditions" | "worst_case" | "overall";
-export type ReviewPoint = { field: ReviewField; claim: string; detail: string; sources: { title: string; url: string; opened: boolean }[] };
+export type ReviewPoint = { field: ReviewField; claim: string; detail: string; sources: Source[] };
 export type AiReviewRow = {
   id: number; proposal_id: string; submitted_at: string; points: ReviewPoint[]; created_at: string;
   /** 심사역이 읽은 글 */
   snapshot: { ticker: string; company_name: string; max_price_usd: string; memo: BuyMemo };
 };
 export type ReviewerStatus = { has_pass: boolean; issued_at: string | null; last_seen_at: string | null; used: number; month_limit: number };
+
+export type ResearchFact = { text: string; sources: Source[] };
+export type ResearchReport = {
+  business: ResearchFact[];
+  numbers: { label: string; period: string; value: string; sources: Source[] }[];
+  events: (ResearchFact & { date: string })[];
+  risks: ResearchFact[];
+  answer: ResearchFact[];
+  missing: string[];
+};
+export type ResearchRequest = {
+  id: string; ticker: string; company_name: string; question: string; created_at: string; canceled_at: string | null;
+  report: ResearchReport | null; reported_at: string | null;
+};
+export type AnalystStatus = { last_seen_at: string | null; used: number; month_limit: number; remaining_today: number };
 
 export type CompanyData = {
   company: { name: string; founded_at: string };
@@ -121,5 +138,7 @@ export type CompanyData = {
   };
   /** 반론은 최근 것부터 */
   reviewer: { status: ReviewerStatus; reviews: AiReviewRow[] };
+  /** 최근 의뢰부터 */
+  research: { status: AnalystStatus; requests: ResearchRequest[] };
 };
 export type Backup = { format: 1; exported_at: string; tables: Record<string, unknown[]> };

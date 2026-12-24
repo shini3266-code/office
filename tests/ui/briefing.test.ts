@@ -80,7 +80,7 @@ test("방마다 상태등이 있고 공실은 공실로 표시한다", () => {
 
 test("화면과 설정에 예전 콘텐츠 회사 문구가 없다", () => {
   const files = readdirSync("src", { recursive: true, encoding: "utf8" }).filter((f) => /\.(tsx?|css)$/.test(f)).map((f) => join("src", f));
-  const words = /썸네일|릴스|대본|캐러셀|카드뉴스|협찬|인스타|Instagram|Notion|Discord|콘텐츠|연동 대기|AI 직원|TOP 3/;
+  const words = /썸네일|릴스|대본|캐러셀|카드뉴스|협찬|인스타|Instagram|Notion|Discord|콘텐츠|연동 대기|TOP 3/;
   for (const f of [...files, "company.config.ts", "index.html"]) {
     const bad = readFileSync(f, "utf8").split("\n").filter((line) => words.test(line) && !line.includes("godseng"));
     expect([f, bad]).toEqual([f, []]);
