@@ -53,11 +53,11 @@ export function Select({ label, value, onValue, children }: Base & { children: R
 
 export const ErrorNote = ({ text }: { text: string }) => (text ? <p className="note error" role="alert">{text}</p> : null);
 
-/** AI가 붙인 출처. https 주소만 링크로 만든다. */
-export const Sources = ({ sources }: { sources: Source[] }) => sources.map((s, i) => (
+/** AI가 붙인 출처. https 주소만 링크로 만든다. onlyUnopened면 직접 열지 못한 출처만 표시를 붙인다. */
+export const Sources = ({ sources, onlyUnopened }: { sources: Source[]; onlyUnopened?: boolean }) => sources.map((s, i) => (
   <p key={i} className="ai-source">
     🔗 {/^https:\/\//.test(s.url) ? <a className="link-btn" href={s.url} target="_blank" rel="noopener noreferrer">{s.title}</a> : s.title}{" "}
-    <small>{s.opened ? "원문 확인" : "검색 결과로만 확인"}</small>
+    {s.opened && onlyUnopened ? null : <small>{s.opened ? "원문 확인" : "검색 결과로만 확인"}</small>}
   </p>
 ));
 

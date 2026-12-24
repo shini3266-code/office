@@ -16,7 +16,7 @@ function grouped(numbers: ResearchReport["numbers"]) {
 }
 
 const Part = ({ title, show, children }: { title: string; show: boolean; children: ReactNode }) => (show ? <><h3>{title}</h3>{children}</> : null);
-const Facts = ({ facts }: { facts: ResearchFact[] }) => facts.map((f, i) => <div key={i} className="research-fact"><p>{f.text}</p><Sources sources={f.sources} /></div>);
+const Facts = ({ facts }: { facts: ResearchFact[] }) => facts.map((f, i) => <div key={i} className="research-fact"><p>{f.text}</p><Sources onlyUnopened sources={f.sources} /></div>);
 
 /** 비운 칸은 제목째 숨긴다. */
 function Report({ request: { question, report: r } }: { request: Reported }) {
@@ -29,12 +29,12 @@ function Report({ request: { question, report: r } }: { request: Reported }) {
           <div key={i} className="research-fact">
             <b>{g.label}</b>
             <dl className="research-numbers">{g.rows.map((n, j) => <div key={j}><dt>{n.period}</dt><dd>{n.value}</dd></div>)}</dl>
-            <Sources sources={g.rows[0].sources} />
+            <Sources onlyUnopened sources={g.rows[0].sources} />
           </div>
         ))}
       </Part>
       <Part title="최근 6개월에 있었던 일" show={!!r.events.length}>
-        {r.events.map((e, i) => <div key={i} className="research-fact"><p><b>{e.date}</b> {e.text}</p><Sources sources={e.sources} /></div>)}
+        {r.events.map((e, i) => <div key={i} className="research-fact"><p><b>{e.date}</b> {e.text}</p><Sources onlyUnopened sources={e.sources} /></div>)}
       </Part>
       <Part title="회사가 스스로 밝힌 위험" show={!!r.risks.length}><Facts facts={r.risks} /></Part>
       <Part title="궁금한 점에 대한 답" show={!!r.answer.length}><Facts facts={r.answer} /></Part>
@@ -49,8 +49,7 @@ const Old = ({ request, now }: { request: Reported; now: Date }) => (isOld(reque
 export default function ResearchView({ request, now, onClose, onWrite }: { request: Reported; now: Date; onClose: () => void; onWrite: () => void }) {
   return (
     <Win title="🔎 조사 자료">
-      <div className="section-heading"><h2>{request.ticker} <small>{request.company_name}</small></h2><Old request={request} now={now} /></div>
-      <p className="lead">김서연 애널리스트 · {seoulDay(request.reported_at)}</p>
+      <div className="section-heading"><h2>{request.ticker} <small>{request.company_name} · {seoulDay(request.reported_at)}</small></h2><Old request={request} now={now} /></div>
       <Report request={request} />
       <div className="btn-row">
         <button className="btn btn-primary" onClick={onWrite}>이 종목으로 결재서 쓰기</button>

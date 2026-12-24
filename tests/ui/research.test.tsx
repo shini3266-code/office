@@ -91,7 +91,9 @@ test("자료에 여섯 칸과 출처, 안내 문구가 보이고 목록으로 �
     ["무엇으로 돈을 버나", "숫자", "최근 6개월에 있었던 일", "회사가 스스로 밝힌 위험", "궁금한 점에 대한 답", "찾지 못한 것"]);
   const text = document.body.textContent!;
   for (const t of ["회원비를 올려도 되나?", "2,750억 달러", "2025 회계연도", "2026-12-10", "지역별 갱신율", "AI가 모은 자료라 틀릴 수 있습니다. 판단은 대표가 합니다."]) expect(text).toContain(t);
-  expect(screen.getAllByRole("link", { name: "10-K 공시" })[0].parentElement!.textContent).toContain("원문 확인");
+  expect(screen.getByRole("heading", { level: 2, name: /^COST .+ · \d{4}년 \d{1,2}월 \d{1,2}일$/ })).toBeTruthy();
+  expect(text).not.toContain("김서연 애널리스트 ·");
+  expect(text).not.toContain("원문 확인"); // 직접 열지 못한 출처만 표시한다
   expect(screen.getByRole("link", { name: "어느 기사" }).parentElement!.textContent).toContain("검색 결과로만 확인");
   expect(screen.getAllByRole("link", { name: "매출 공시" })).toHaveLength(1); // 같은 이름과 출처는 한 번만
   await user.click(screen.getByRole("button", { name: "목록으로" }));
