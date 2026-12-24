@@ -1,7 +1,7 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, describe, expect, test } from "vitest";
 import { expectCode, rpc, startDb, type Db } from "./harness";
-import { ago, approve, approved, buyDraft, company, deposit, inherit, nyDate, prices, sellDraft, split, status, submit, trade } from "./helpers";
+import { ago, approve, approved, buyDraft, company, correct, deposit, flow, inherit, nyDate, prices, sellDraft, split, status, submit, trade, voidPrices, withdraw } from "./helpers";
 
 let db: Db;
 beforeAll(async () => { db = await startDb(); });
@@ -130,7 +130,7 @@ describe("분할", () => {
   test("분할 전 가격으로 쓴 결재서는 되돌린다", async () => {
     const me = await company(db, "10000", { max_position_pct: 50 });
     const done = await approved(db, me, buyDraft());
-    await trade(me, { proposal_id: done, quantity: "1" });
+    await trade(me, { proposal_id: done, quantity: "1", trade_date: nyDate(1), accident_note: "x" });
     const open = await approved(db, me, buyDraft({ amount_usd: "10" }));
     const waiting = await submit(me, buyDraft({ amount_usd: "10" }));
     await split(me, "AAA", 2, 1, "50");
@@ -145,6 +145,18 @@ describe("분할", () => {
     await expectCode(cancel(me, first.id), "has_later_records");
     await trade(me, { trade_date: nyDate(), price: "50", accident_note: "x" });
     expect((await status(me)).positions[0].quantity).toBe("5");
+  });
+
+  test("분할한 날의 매매는 이미 분할된 수량이라 분할을 먼저 기록해야 한다", async () => {
+    const me = await company(db, "10000");
+    await trade(me, { quantity: "10", trade_date: nyDate(3), accident_note: "x" });
+    const late = await trade(me, { quantity: "5", price: "10", accident_note: "x" });
+    await expectCode(split(me, "AAA", 10, 1, "10"), "has_later_records");
+    await cancel(me, late.id);
+    await split(me, "AAA", 10, 1, "10");
+    await trade(me, { quantity: "5", price: "10", accident_note: "x" });
+    expect((await status(me)).positions[0].quantity).toBe("105");
+    expect(await status(me)).toMatchObject({ equity: "10000.00", all_time_peak: "1000.000000" });
   });
 
   test("보유하지 않은 종목은 분할할 수 없다", async () => {
@@ -163,6 +175,26 @@ describe("취소", () => {
     await cancel(me, typo.id);
     expect(await status(me)).toMatchObject({ all_time_peak: "1000.000000", equity: "6000.00", buy_blocked: false });
     await expectCode(cancel(me, typo.id), "wrong_status");
+  });
+
+  test("단가 오타 뒤에 입금했어도 취소하면 가짜 최고점이 남지 않는다", async () => {
+    const me = await company(db, "5000");
+    await inherit(me, [{ ticker: "AAA", quantity: "10", avg_cost: "100", price: "100" }]);
+    const typo = await trade(me, { price: "1000", accident_note: "x" });
+    await deposit(me, "3000");
+    await cancel(me, typo.id);
+    expect(await status(me)).toMatchObject({ equity: "9000.00", nav: "1000.000000", all_time_peak: "1000.000000" });
+  });
+
+  test("함께 등록한 승계 종목 하나만 취소해도 나머지는 그대로다", async () => {
+    const me = await company(db, "1000");
+    await inherit(me, [{ ticker: "AAA", quantity: "1", avg_cost: "1", price: "500" }, { ticker: "BBB", quantity: "1", avg_cost: "1", price: "300" }]);
+    await deposit(me, "200");
+    const { rows } = await db.admin.query("select id from trades where user_id = $1 and ticker = 'AAA'", [me.id]);
+    await cancel(me, rows[0].id);
+    expect(await status(me)).toMatchObject({ equity: "1500.00", nav: "1000.000000", all_time_peak: "1000.000000" });
+    await prices(me, { BBB: "450" });
+    expect((await status(me)).nav).toBe("1100.000000");
   });
 
   test("이미 판 수량의 매수 기록이나 이미 쓴 매도 대금은 취소할 수 없다", async () => {
@@ -196,4 +228,41 @@ test("창업부터 조건 매도까지 한 바퀴", async () => {
   await approve(me, out);
   await trade(me, { kind: "sell", proposal_id: out, quantity: "10", price: "80" });
   expect(await status(me)).toMatchObject({ cash: "9810.00", equity: "9810.00", positions: [], nav: "981.000000" });
+});
+
+test("오타를 섞었다가 고친 기록은 처음부터 맞게 적은 기록과 같다", async () => {
+  let seed = 7;
+  const rand = (n: number) => { seed = (seed * 16807) % 2147483647; return seed % n; };
+  for (let round = 0; round < 4; round += 1) {
+    const [messy, clean] = [await company(db), await company(db)];
+    const both = [messy, clean];
+    const undo: (() => Promise<unknown>)[] = [];
+    const first = await deposit(messy, "9000");
+    await deposit(clean, "10000");
+    undo.push(() => correct(messy, first.id, "10000"));
+    for (const u of both) await inherit(u, [{ ticker: "HHH", quantity: "3", avg_cost: "90", price: "120" }]);
+    for (let i = 0; i < 14; i += 1) {
+      const price = String(80 + rand(60));
+      const amount = String(50 + rand(300));
+      const step = rand(5);
+      for (const u of both) {
+        if (step === 0) await deposit(u, amount);
+        if (step === 1) await withdraw(u, amount);
+        if (step === 2) await flow(u, "dividend", amount);
+        if (step === 3) await trade(u, { price, quantity: "2", accident_note: "x" });
+        if (step === 4) await prices(u, { HHH: price });
+      }
+      const typo = rand(4); // 아래는 잘못 적은 기록이라 나중에 취소한다
+      if (typo === 0) { const f = await deposit(messy, amount); undo.push(() => rpc(messy.db, "cancel_cash_flow", { p_id: f.id, p_reason: "x" })); }
+      if (typo === 1) { const t = await trade(messy, { price: "1000", accident_note: "x" }); undo.push(() => cancel(messy, t.id)); }
+      if (typo === 2) {
+        await prices(messy, { HHH: "9999" });
+        const { batch_id } = (await status(messy)).price_entries[0];
+        undo.push(() => voidPrices(messy, batch_id));
+      }
+    }
+    while (undo.length) await undo.splice(rand(undo.length), 1)[0]();
+    const [a, b] = [await status(messy), await status(clean)];
+    expect({ ...a, price_entries: 0 }).toEqual({ ...b, price_entries: 0 });
+  }
 });

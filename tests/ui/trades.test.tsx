@@ -7,7 +7,7 @@ import { backupFile } from "../../src/data/backup";
 import type { CompanyData } from "../../src/data/types";
 import Capital from "../../src/pages/Capital";
 import Trades from "../../src/pages/Trades";
-import { companyData, position, proposal, stubApi, tradeRow } from "./setup";
+import { companyData, flowRow, position, proposal, stubApi, tradeRow } from "./setup";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
 const show = (Page: typeof Trades | typeof Capital, api: Partial<Api>, data: Partial<CompanyData> = {}) => {
@@ -189,4 +189,77 @@ test("백업 파일 이름은 한국 날짜이고 내용은 그대로 담긴다"
   expect(name).toBe("office-backup-2026-12-25.json");
   const text = await new Promise((ok) => { const r = new FileReader(); r.onload = () => ok(r.result); r.readAsText(blob); });
   expect(JSON.parse(text as string)).toEqual(b);
+});
+
+test("응답을 못 받았지만 저장된 매매는 목록을 새로 읽어 알아채고, 다시 적지 않게 한다", async () => {
+  const user = userEvent.setup();
+  let sent = "";
+  const recordTrade = vi.fn(async (_t: object, id: string) => { sent = id; throw new TypeError("Failed to fetch"); });
+  const toast = vi.fn();
+  let data = companyData({ proposals: [approved] });
+  const refresh = vi.fn(async () => { data = { ...data, trades: [tradeRow({ request_id: sent })] }; ui.rerender(page()); });
+  const page = () => <Trades api={stubApi({ recordTrade })} data={data} refresh={refresh} toast={toast} now={NOW} />;
+  const ui = render(page());
+  await user.selectOptions(screen.getByLabelText("연결할 결재서"), approved.id);
+  await type(user, "수량", "1");
+  await type(user, "체결 단가 (달러)", "100");
+  await user.click(screen.getByRole("button", { name: "매매 저장" }));
+  await waitFor(() => expect(toast).toHaveBeenCalledWith("연결이 끊겼지만 이미 저장돼 있습니다"));
+  expect(screen.getByLabelText<HTMLInputElement>("수량").value).toBe("");
+  expect(screen.queryByRole("alert")).toBeNull();
+});
+
+test("연결이 끊긴 뒤 화면을 옮겼다 와서 같은 내용을 다시 적어도 요청 번호가 같다", async () => {
+  const user = userEvent.setup();
+  const recordTrade = vi.fn(async (_t: object, _id: string): Promise<{ accident_codes: [] }> => { throw new TypeError("Failed to fetch"); });
+  const fill = async () => {
+    await user.selectOptions(screen.getByLabelText("연결할 결재서"), approved.id);
+    await type(user, "수량", "1");
+    await type(user, "체결 단가 (달러)", "100");
+    await user.click(screen.getByRole("button", { name: "매매 저장" }));
+  };
+  const first = render(<Trades api={stubApi({ recordTrade })} data={companyData({ proposals: [approved] })} refresh={async () => {}} toast={() => {}} now={NOW} />);
+  await fill();
+  expect((await screen.findByRole("alert")).textContent).toContain("이미 저장됐을 수 있으니");
+  first.unmount();
+  show(Trades, { recordTrade }, { proposals: [approved] });
+  await fill();
+  await waitFor(() => expect(recordTrade).toHaveBeenCalledTimes(2));
+  expect(recordTrade.mock.calls[0][1]).toBe(recordTrade.mock.calls[1][1]);
+});
+
+test("입금 금액은 사유를 남기고 고칠 수 있다", async () => {
+  const user = userEvent.setup();
+  const correctCashFlow = vi.fn(async () => {});
+  show(Capital, { correctCashFlow }, { cashFlows: [flowRow({ id: 3, corrections: [{ usd_amount: "9000", reason: "오타", corrected_at: "2026-12-02T00:00:00Z" }] })] });
+  const row = within(screen.getByRole("list", { name: "자금 내역" })).getByRole("listitem");
+  expect(row.textContent).toContain("$9,000");
+  await user.click(within(row).getByRole("button", { name: "금액 고치기" }));
+  await type(user, "맞는 금액 (달러)", "10,500");
+  await user.type(within(row).getByLabelText("고치는 사유"), "수수료 빠뜨림");
+  await user.click(within(row).getByRole("button", { name: "금액 저장" }));
+  await waitFor(() => expect(correctCashFlow).toHaveBeenCalledWith(3, "10500", "수수료 빠뜨림"));
+});
+
+test("잘못 넣은 현재가를 골라 취소한다", async () => {
+  const user = userEvent.setup();
+  const voidPrices = vi.fn(async () => {});
+  const price_entries = [
+    { batch_id: "b2", price_date: "2026-12-23", prices: [{ ticker: "AAPL", price: "101" }] },
+    { batch_id: "b1", price_date: "2026-12-22", prices: [{ ticker: "AAPL", price: "1000" }] }];
+  show(Capital, { voidPrices }, { status: { ...withPosition(), price_entries } });
+  const rows = within(screen.getByRole("list", { name: "현재가 입력 내역" })).getAllByRole("listitem");
+  expect(rows[1].textContent).toContain("AAPL $1,000");
+  await user.click(within(rows[1]).getByRole("button", { name: "취소하기" }));
+  await user.type(within(rows[1]).getByLabelText("취소 사유"), "오타");
+  await user.click(within(rows[1]).getByRole("button", { name: "기록 취소" }));
+  await waitFor(() => expect(voidPrices).toHaveBeenCalledWith("b1", "오타"));
+});
+
+test("창업하고 한참 뒤에 등록한 보유 종목은 늦은 등록으로 표시한다", () => {
+  const late = tradeRow({ id: 1, kind: "inherited", created_at: "2026-12-20T00:00:00Z" });
+  const early = tradeRow({ id: 2, kind: "inherited", created_at: "2026-12-01T01:00:00Z" });
+  show(Trades, {}, { trades: [late, early] });
+  const rows = within(screen.getByRole("list", { name: "매매 내역" })).getAllByRole("listitem");
+  expect(rows.map((r) => r.textContent!.includes("늦은 등록"))).toEqual([true, false]);
 });

@@ -22,7 +22,8 @@ test("API가 부르는 이름과 인자가 DB 함수와 일치하고, 열린 함
   await api.recordCashFlow(flow, "r");
   await api.cancelCashFlow(1, "x");
   await api.recordPrices([{ ticker: "A", price: "1" }], "2026-12-24", "r");
-  await api.voidLastPrices("x");
+  await api.voidPrices("b", "x");
+  await api.correctCashFlow(1, "5", "x");
   await api.recordFxRate("1400", "2026-12-24");
   await api.fileDrawdownReview("x");
   await api.saveDraft("id", { side: "buy", ticker: "", company_name: "", memo: {} });

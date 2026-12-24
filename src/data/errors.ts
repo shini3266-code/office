@@ -12,7 +12,7 @@ const MESSAGES: Record<string, string | ((d: Detail) => string)> = {
   over_position_limit: (d) => (d.weight_pct
     ? `승인하면 비중이 ${d.weight_pct}%입니다. 사규 한도는 ${d.limit_pct}%이고, 지금 신청할 수 있는 금액은 ${usd(d.max_amount)}까지입니다.`
     : "사규가 정한 한 종목 한도를 넘습니다."),
-  insufficient_cash: (d) => (d.available ? `쓸 수 있는 현금은 ${usd(d.available)}입니다.` : "이 돈은 이미 쓰여서 현금이 모자라게 됩니다."),
+  insufficient_cash: (d) => (d.available ? `쓸 수 있는 현금은 ${usd(d.available)}입니다.` : "이 돈은 이미 쓰여서 현금이 모자라게 됩니다. 입금 금액이 틀렸다면 금액 고치기를 쓰고, 아니면 나중에 산 기록부터 취소해 주세요."),
   insufficient_shares: (d) => (d.available !== undefined ? `팔 수 있는 수량은 ${d.available}주입니다.` : "보유 수량이 맞지 않습니다."),
   stale_price: (d) => `현재가가 오래됐습니다. 자본금 화면에서 먼저 갱신해 주세요${d.tickers ? `: ${d.tickers.join(", ")}` : "."}`,
   buying_blocked: "자본금이 사규 한도만큼 줄어 신규 매수가 멈췄습니다. 자본금 화면에서 원인 점검서를 써 주세요.",
@@ -62,6 +62,6 @@ export function errorMessage(e: unknown): string {
   const text = String((e as { message?: string })?.message ?? e);
   if (/invalid login credentials/i.test(text)) return "이메일이나 비밀번호가 맞지 않습니다.";
   if (/failed to fetch|load failed|networkerror|network request/i.test(text))
-    return "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요. 한동안 쓰지 않았다면 Supabase 프로젝트가 일시 중지됐을 수 있으니 Supabase 화면에서 다시 켜 주세요.";
+    return "서버에 연결하지 못했습니다. 인터넷 연결을 확인해 주세요. 저장하던 중이었다면 이미 저장됐을 수 있으니 목록부터 확인해 주세요. 한동안 쓰지 않았다면 Supabase 프로젝트가 일시 중지됐을 수 있으니 Supabase 화면에서 다시 켜 주세요.";
   return `처리하지 못했습니다. (${text})`;
 }

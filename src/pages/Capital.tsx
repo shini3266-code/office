@@ -114,21 +114,52 @@ function Holdings(props: PageProps) {
           </div>
         </form>
       ) : <p className="lead">보유한 종목이 없습니다.</p>}
-      {positions.length ? (
-        <CancelRecord label="방금 저장한 현재가 취소" confirm="현재가 취소"
-          onCancel={async (reason) => { await api.voidLastPrices(reason); toast("현재가 입력을 취소했습니다"); await refresh(); }} />
+      {data.status.price_entries.length ? (
+        <details>
+          <summary>최근 현재가 입력 내역</summary>
+          <p className="note">오타를 취소하면 그 뒤의 기준가와 최고점도 다시 계산합니다.</p>
+          <ul className="records" aria-label="현재가 입력 내역">
+            {data.status.price_entries.map((e) => (
+              <li key={e.batch_id}>
+                <div className="record-head"><span>{e.prices.map((p) => `${p.ticker} ${usd(p.price)}`).join(", ")}</span><small>{e.price_date}</small></div>
+                <CancelRecord onCancel={async (reason) => { await api.voidPrices(e.batch_id, reason); toast("현재가 입력을 취소했습니다"); await refresh(); }} />
+              </li>
+            ))}
+          </ul>
+        </details>
       ) : null}
     </Win>
   );
 }
 
-function FlowForm({ api, refresh, toast, now }: PageProps) {
+function CorrectAmount({ onSave }: { onSave: (amount: string, reason: string) => Promise<void> }) {
+  const [open, setOpen] = useState(false);
+  const [amount, setAmount] = useState("");
+  const [reason, setReason] = useState("");
+  const { busy, error, run } = useAction();
+  if (!open) return <button type="button" className="link-btn" onClick={() => setOpen(true)}>금액 고치기</button>;
+  return (
+    <div className="cancel-box">
+      <NumberField label="맞는 금액 (달러)" value={amount} onValue={setAmount} />
+      <Field label="고치는 사유" value={reason} onValue={setReason} />
+      <ErrorNote text={error} />
+      <div className="btn-row">
+        <button type="button" className="btn" disabled={busy || !amount.trim() || !reason.trim()}
+          onClick={() => void run(async () => { await onSave(clean(amount), reason.trim()); setOpen(false); setAmount(""); setReason(""); })}>금액 저장</button>
+        <button type="button" className="link-btn" onClick={() => setOpen(false)}>그대로 두기</button>
+      </div>
+    </div>
+  );
+}
+
+function FlowForm({ api, data, refresh, toast, now }: PageProps) {
   const empty = { usd: "", krw: "", fee: "" };
   const [kind, setKind] = useState<CashFlow["kind"]>("deposit");
   const [date, setDate] = useState(seoulDate(now));
   const [f, setF] = useState(empty);
-  const { busy, error, run } = useAction();
-  const request = useRequestId();
+  const { busy, error, run, clear } = useAction();
+  const request = useRequestId({ name: "flow", saved: data.cashFlows,
+    onFound: () => { setF(empty); clear(); toast("연결이 끊겼지만 이미 저장돼 있습니다"); } });
   const exchange = kind !== "dividend";
   return (
     <Win title="🏦 자금 이동">
@@ -147,7 +178,7 @@ function FlowForm({ api, refresh, toast, now }: PageProps) {
           setF(empty);
           toast(`${FLOW[kind]}을 기록했습니다`);
           await refresh();
-        });
+        }).then(async (ok) => { if (!ok) { request.failed(); await refresh(); } });
       }}>
         <div className="field-grid">
           <Select label="종류" value={kind} onValue={(v) => setKind(v as CashFlow["kind"])}>
@@ -208,6 +239,10 @@ export default function Capital(props: PageProps) {
               {data.cashFlows.map((c) => (
                 <li key={c.id} className={c.canceled_at ? "canceled" : ""}>
                   <div className="record-head"><b>{FLOW[c.kind]}</b><span>{usd(c.usd_amount)}{c.krw_amount ? ` (${krw(c.krw_amount)})` : ""}</span><small>{c.occurred_on}</small></div>
+                  {c.corrections.map((x) => <p className="note" key={x.corrected_at}>고침: {usd(x.usd_amount)}에서 바꿈. {x.reason}</p>)}
+                  {c.canceled_at ? null : (
+                    <CorrectAmount onSave={async (amount, reason) => { await api.correctCashFlow(c.id, amount, reason); toast("금액을 고쳤습니다"); await refresh(); }} />
+                  )}
                   {c.canceled_at ? <p className="note">취소함: {c.cancel_reason}</p>
                     : <CancelRecord onCancel={async (reason) => { await api.cancelCashFlow(c.id, reason); toast("기록을 취소했습니다"); await refresh(); }} />}
                 </li>

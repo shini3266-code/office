@@ -12,6 +12,8 @@ import HoldingRows, { cleanHoldings } from "./HoldingRows";
 
 type PageProps = Ctx & { now: Date };
 const NONE = "none";
+const FOUND = "연결이 끊겼지만 이미 저장돼 있습니다";
+const GRACE = 7 * 86_400_000; // 창업하고 이만큼 지난 뒤 등록한 보유 종목은 표시한다
 const KIND = { buy: "매수", sell: "매도", inherited: "승계", split: "분할" } as const;
 
 function TradeForm({ api, data, refresh, toast, now }: PageProps) {
@@ -20,15 +22,21 @@ function TradeForm({ api, data, refresh, toast, now }: PageProps) {
   const [kind, setKind] = useState<Side>("buy");
   const [f, setF] = useState(empty);
   const [codes, setCodes] = useState<AccidentCode[]>([]);
-  const { busy, error, run } = useAction();
-  const request = useRequestId();
+  const { busy, error, run, clear } = useAction();
+  const reset = () => { setF({ ...empty, fx_rate: f.fx_rate, trade_date: f.trade_date }); setLink(""); setCodes([]); };
+  const request = useRequestId({ name: "trade", saved: data.trades, onFound: () => { reset(); clear(); toast(FOUND); } });
   const options = data.proposals.filter((p) => p.status === "approved");
   const p = options.find((x) => x.id === link);
   const side = p?.side ?? kind;
   const set = (patch: Partial<typeof f>) => setF({ ...f, ...patch });
   const asksNote = link === NONE || codes.length > 0;
 
-  const save = () => run(async () => {
+  const save = async () => {
+    if (await run(send)) return;
+    request.failed();
+    await refresh(); // 응답만 못 받고 저장됐을 수 있다
+  };
+  const send = async () => {
     const trade: TradeInput = {
       kind: side, proposal_id: p?.id, ticker: (p?.ticker ?? f.ticker).trim().toUpperCase(), trade_date: f.trade_date,
       quantity: clean(f.quantity), price: clean(f.price), fee: clean(f.fee), tax: clean(f.tax), fx_rate: clean(f.fx_rate),
@@ -43,12 +51,10 @@ function TradeForm({ api, data, refresh, toast, now }: PageProps) {
       throw e;
     }
     request.done();
-    setF({ ...empty, fx_rate: f.fx_rate, trade_date: f.trade_date });
-    setLink("");
-    setCodes([]);
+    reset();
     toast(saved.accident_codes.length ? "기록해 주셔서 다행입니다" : "매매를 기록했습니다");
     await refresh();
-  });
+  };
 
   return (
     <Win title="📒 매매 기록하기">
@@ -92,8 +98,9 @@ function TradeForm({ api, data, refresh, toast, now }: PageProps) {
 function SplitForm({ api, data, refresh, toast, now }: PageProps) {
   const [f, setF] = useState({ ticker: "", before: "", after: "", date: newYorkDate(now) });
   const [typed, setTyped] = useState<string>();
-  const { busy, error, run } = useAction();
-  const request = useRequestId();
+  const { busy, error, run, clear } = useAction();
+  const reset = () => { setF({ ...f, ticker: "", before: "", after: "" }); setTyped(undefined); };
+  const request = useRequestId({ name: "split", saved: data.trades, onFound: () => { reset(); clear(); toast(FOUND); } });
   const held = data.status.positions.find((p) => p.ticker === f.ticker);
   const [before, after] = [Number(clean(f.before)), Number(clean(f.after))];
   const guess = held && before > 0 && after > 0 ? String(Number(((Number(held.price) * before) / after).toFixed(6))) : "";
@@ -106,11 +113,10 @@ function SplitForm({ api, data, refresh, toast, now }: PageProps) {
         const s = { ticker: f.ticker, newShares: after, oldShares: before, price: clean(price), date: f.date };
         await api.recordSplit(s, request.idFor(s));
         request.done();
-        setF({ ...f, ticker: "", before: "", after: "" });
-        setTyped(undefined);
+        reset();
         toast("분할을 반영했습니다. 이 종목의 결재서는 분할 전 가격이라 정리했습니다");
         await refresh();
-      });
+      }).then(async (ok) => { if (!ok) { request.failed(); await refresh(); } });
     }}>
       <p className="note">10대 1 분할이면 전 1주, 후 10주입니다.</p>
       <div className="field-grid">
@@ -177,6 +183,8 @@ export default function Trades(props: PageProps) {
                 <div className="record-head">
                   <b>{t.ticker} {KIND[t.kind]}</b><span>{summary(t)}</span><small>{t.trade_date}</small>
                 </div>
+                {t.kind === "inherited" && Date.parse(t.created_at) - Date.parse(data.company.founded_at) > GRACE
+                  ? <p className="note"><span className="mini-badge yellow">늦은 등록</span> 창업하고 7일이 지나 등록한 보유 종목입니다. 새로 산 주식이라면 취소하고 매매로 적어 주세요.</p> : null}
                 {t.accident_codes.length ? <p className="note"><span className="mini-badge yellow">사고</span> {accidentText(t.accident_codes)} — {t.accident_note}</p> : null}
                 {t.canceled_at ? <p className="note">취소함: {t.cancel_reason}</p>
                   : <CancelRecord onCancel={async (reason) => { await api.cancelTrade(t.id, reason); toast("기록을 취소했습니다"); await refresh(); }} />}

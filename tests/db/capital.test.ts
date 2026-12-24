@@ -1,23 +1,13 @@
 import { randomUUID } from "node:crypto";
 import { afterAll, beforeAll, expect, test } from "vitest";
 import { expectCode, rpc, startDb, type Db, type User } from "./harness";
-import { company, deposit, flow, nyDate, prices, status, withdraw } from "./helpers";
+import { company, correct, deposit, flow, inherit, nyDate, prices, status, trade, voidPrices, withdraw } from "./helpers";
 
 let db: Db;
 beforeAll(async () => { db = await startDb(); });
 afterAll(() => db?.stop());
 
-/** 매매 함수가 생기기 전이라 승계 종목을 관리자 연결로 직접 넣는다. */
-async function holding(u: User, ticker: string, quantity: string, price: string) {
-  const { rows } = await db.admin.query(
-    `insert into trades (user_id, kind, ticker, trade_date, quantity, price, units_delta, request_id)
-     values ($1, 'inherited', $2, $3, $4, $5, $4::numeric * $5::numeric / 1000, gen_random_uuid()) returning id`,
-    [u.id, ticker, nyDate(), quantity, price]);
-  await db.admin.query("insert into prices (user_id, ticker, price, price_date) values ($1, $2, $3, $4)",
-    [u.id, ticker, price, nyDate()]);
-  await db.admin.query("select _add_nav_point($1, 'inherited', null)", [u.id]);
-  return rows[0].id as string;
-}
+const holding = (u: User, ticker: string, quantity: string, price: string) => inherit(u, [{ ticker, quantity, avg_cost: price, price }]);
 
 test("입금과 출금은 기준가를 바꾸지 않는다", async () => {
   const me = await company(db, "10000");
@@ -68,16 +58,76 @@ test("현재가 오타를 취소하면 가짜 최고점도 사라진다", async 
   const me = await company(db);
   await holding(me, "AAA", "100", "100");
   await prices(me, { AAA: "10000" });
-  await rpc(me.db, "void_last_prices", { p_reason: "오타" });
+  await voidPrices(me);
   expect(await status(me)).toMatchObject({ all_time_peak: "1000.000000", equity: "10000.00", buy_blocked: false });
 });
 
-test("현재가 뒤에 다른 기록이 있으면 취소할 수 없다", async () => {
+test("현재가 오타 뒤에 다른 기록이 이어져도 취소하면 가짜 최고점이 사라진다", async () => {
+  const me = await company(db);
+  await holding(me, "AAA", "100", "12.5");
+  await prices(me, { AAA: "1250" });
+  const typo = (await status(me)).price_entries[0];
+  expect(typo).toMatchObject({ price_date: nyDate(), prices: [{ ticker: "AAA", price: "1250" }] });
+  await deposit(me, "250");
+  await prices(me, { AAA: "13" });
+  expect((await status(me)).buy_blocked).toBe(true);
+  await voidPrices(me, typo.batch_id);
+  // 1250달러에 250달러를 더해 1.25좌, 0.25좌. 평가액 1550달러
+  expect(await status(me)).toMatchObject({ equity: "1550.00", nav: "1033.333333", all_time_peak: "1033.333333", buy_blocked: false });
+  await expectCode(voidPrices(me, typo.batch_id), "wrong_status");
+  await expectCode(voidPrices(await company(db), typo.batch_id), "wrong_status");
+});
+
+test("점검서의 기준이 된 현재가를 취소하면 그 앞 기록이 새 기준이 된다", async () => {
   const me = await company(db);
   await holding(me, "AAA", "100", "100");
-  await prices(me, { AAA: "110" });
-  await deposit(me, "10");
-  await expectCode(rpc(me.db, "void_last_prices", { p_reason: "오타" }), "has_later_records");
+  await prices(me, { AAA: "10" });
+  await rpc(me.db, "file_drawdown_review", { p_body: "오타인 줄 몰랐다" });
+  await voidPrices(me);
+  expect(await status(me)).toMatchObject({ nav: "1000.000000", peak: "1000.000000", drawdown_pct: "0.00" });
+  await prices(me, { AAA: "80" });
+  expect(await status(me)).toMatchObject({ drawdown_pct: "20.00", buy_blocked: true });
+});
+
+test("이미 쓴 입금도 금액을 고칠 수 있고, 기준가는 처음부터 맞게 넣은 것과 같다", async () => {
+  const run = async (first: string) => {
+    const me = await company(db);
+    const f = await flow(me, "deposit", first, { krw_amount: "14700000" });
+    await trade(me, { quantity: "50", accident_note: "x" });
+    await prices(me, { AAA: "80" });
+    await deposit(me, "1000");
+    await prices(me, { AAA: "90" });
+    return { me, f };
+  };
+  const wrong = await run("10000");
+  await correct(wrong.me, wrong.f.id, "10500");
+  const right = await run("10500");
+  const [a, b] = [await status(wrong.me), await status(right.me)];
+  expect({ ...a, price_entries: 0 }).toEqual({ ...b, price_entries: 0 });
+  const { rows } = await db.admin.query("select usd_amount, fx_rate, corrections from cash_flows where id = $1", [wrong.f.id]);
+  expect(rows[0]).toMatchObject({ usd_amount: "10500", fx_rate: "1400.0000", corrections: [{ usd_amount: "10000", reason: "금액 오타" }] });
+  await expectCode(correct(wrong.me, wrong.f.id, "100"), "insufficient_cash");
+  await expectCode(correct(wrong.me, wrong.f.id, "0"), "invalid_input");
+  await expectCode(correct(right.me, wrong.f.id, "5"), "wrong_status");
+});
+
+test("쓴 돈의 입금 기록을 새 입금으로 바꿔치기할 수 없다", async () => {
+  const me = await company(db);
+  const first = await deposit(me, "10000");
+  await trade(me, { quantity: "50", accident_note: "x" });
+  await deposit(me, "10500");
+  await expectCode(rpc(me.db, "cancel_cash_flow", { p_id: first.id, p_reason: "바꾸기" }), "insufficient_cash");
+  expect(await status(me)).toMatchObject({ cash: "15500.00", nav: "1000.000000" });
+});
+
+test("전액 출금했다가 다시 시작한 기록도 고칠 수 있다", async () => {
+  const me = await company(db);
+  const first = await deposit(me, "100");
+  await withdraw(me, "100");
+  await deposit(me, "70");
+  await flow(me, "dividend", "7");
+  await correct(me, first.id, "130");
+  expect(await status(me)).toMatchObject({ equity: "107.00", nav: "1070.000000", drawdown_pct: "0.00" });
 });
 
 test("환율만 바뀌면 비중과 감소율은 그대로다", async () => {

@@ -34,6 +34,8 @@ create table public.cash_flows (
   fee_usd numeric,
   occurred_on date not null,
   units_delta numeric not null default 0,
+  -- 금액을 고칠 때마다 고치기 전 금액과 사유를 쌓는다.
+  corrections jsonb not null default '[]',
   request_id uuid not null,
   created_at timestamptz not null default now(),
   canceled_at timestamptz,
@@ -63,6 +65,8 @@ create table public.fx_rates (
 );
 create index fx_rates_user on public.fx_rates (user_id, rate_date desc, id desc);
 
+-- 자금, 매매, 현재가를 기록할 때마다 한 줄이 생긴다. batch_id는 그 기록의 request_id다.
+-- 세 번호는 그때까지 쌓인 마지막 기록이라, 그 시점의 평가액을 언제든 다시 계산할 수 있다.
 create table public.nav_points (
   id bigint generated always as identity primary key,
   user_id uuid not null references public.companies (user_id) on delete cascade,
@@ -70,7 +74,10 @@ create table public.nav_points (
   units numeric not null,
   nav numeric not null,
   cause text not null,
-  batch_id uuid,
+  batch_id uuid not null,
+  cash_flow_id bigint not null,
+  trade_id bigint not null,
+  price_id bigint not null,
   created_at timestamptz not null default now(),
   voided_at timestamptz
 );
@@ -158,12 +165,13 @@ end $$;
 
 -- 계산 --------------------------------------------------------------------
 
-create function public._cash(p_user uuid) returns numeric
+-- 번호를 주면 그 기록까지만 센다. 회사 행을 잠그고 쓰므로 번호 순서가 곧 기록한 순서다.
+create function public._cash(p_user uuid, p_flow_id bigint default null, p_trade_id bigint default null) returns numeric
 language sql stable set search_path = '' as $$
   select coalesce((select sum(case kind when 'withdrawal' then -usd_amount else usd_amount end)
-                   from public.cash_flows where user_id = p_user and canceled_at is null), 0)
+                   from public.cash_flows where user_id = p_user and canceled_at is null and (p_flow_id is null or id <= p_flow_id)), 0)
        + coalesce((select sum(case kind when 'buy' then -round(quantity * price, 2) when 'sell' then round(quantity * price, 2) else 0 end - fee - tax)
-                   from public.trades where user_id = p_user and canceled_at is null), 0)
+                   from public.trades where user_id = p_user and canceled_at is null and (p_trade_id is null or id <= p_trade_id)), 0)
 $$;
 
 create function public._held(p_user uuid, p_ticker text) returns numeric
@@ -213,30 +221,38 @@ begin
   end loop;
 end $$;
 
-create function public._equity(p_user uuid) returns numeric
-language sql stable set search_path = '' as $$
-  select public._cash(p_user) + coalesce((select sum(value) from public._positions(p_user)), 0)
+create function public._equity(p_user uuid, p_flow_id bigint default null, p_trade_id bigint default null, p_price_id bigint default null)
+returns numeric language sql stable set search_path = '' as $$
+  select public._cash(p_user, p_flow_id, p_trade_id) + coalesce(sum(round(h.qty * (
+    select l.price from public.prices l where l.user_id = p_user and l.ticker = h.ticker and l.voided_at is null
+      and (p_price_id is null or l.id <= p_price_id) order by l.price_date desc, l.id desc limit 1), 2)), 0)
+  from (select ticker, sum(case kind when 'sell' then -quantity else quantity end) as qty from public.trades
+        where user_id = p_user and canceled_at is null and (p_trade_id is null or id <= p_trade_id) group by ticker) h
+  where h.qty > 0
 $$;
 
-create function public._units(p_user uuid) returns numeric
+create function public._units(p_user uuid, p_flow_id bigint default null, p_trade_id bigint default null) returns numeric
 language sql stable set search_path = '' as $$
-  select coalesce((select sum(units_delta) from public.cash_flows where user_id = p_user and canceled_at is null), 0)
-       + coalesce((select sum(units_delta) from public.trades where user_id = p_user and canceled_at is null), 0)
+  select coalesce((select sum(units_delta) from public.cash_flows
+                   where user_id = p_user and canceled_at is null and (p_flow_id is null or id <= p_flow_id)), 0)
+       + coalesce((select sum(units_delta) from public.trades
+                   where user_id = p_user and canceled_at is null and (p_trade_id is null or id <= p_trade_id)), 0)
 $$;
 
--- 지금 외부 자금이 들어오거나 나갈 때 바뀌는 좌수. 자금을 반영하기 전에 부른다.
-create function public._units_for(p_user uuid, p_amount numeric) returns numeric
-language plpgsql stable set search_path = '' as $$
-declare
-  v_equity numeric := public._equity(p_user);
-  v_units numeric := public._units(p_user);
-  v_last numeric;
-begin
-  if v_equity + p_amount = 0 then return -v_units; end if;
-  if v_equity > 0 and v_units > 0 then return p_amount * v_units / v_equity; end if;
-  select nav into v_last from public.nav_points where user_id = p_user and voided_at is null order by id desc limit 1;
-  return (v_equity + p_amount) / coalesce(nullif(v_last, 0), 1000) - v_units;
-end $$;
+create function public._last_nav(p_user uuid) returns numeric
+language sql stable set search_path = '' as $$
+  select nav from public.nav_points where user_id = p_user and voided_at is null order by id desc limit 1
+$$;
+
+-- 외부 자금이 들어오거나 나갈 때 바뀌는 좌수. 평가액과 좌수는 자금을 반영하기 전 값이다.
+create function public._units_for(p_equity numeric, p_units numeric, p_amount numeric, p_last_nav numeric) returns numeric
+language sql immutable set search_path = '' as $$
+  select case
+    when p_equity + p_amount = 0 then -p_units
+    when p_equity > 0 and p_units > 0 then p_amount * p_units / p_equity
+    else (p_equity + p_amount) / coalesce(nullif(p_last_nav, 0), 1000) - p_units
+  end
+$$;
 
 create function public._add_nav_point(p_user uuid, p_cause text, p_batch uuid) returns void
 language plpgsql set search_path = '' as $$
@@ -245,9 +261,64 @@ declare
   v_units numeric := public._units(p_user);
 begin
   -- 자산을 모두 빼면 기준가를 새로 매기지 않고 마지막 값을 이어 쓴다.
-  if v_units <= 0 then return; end if;
-  insert into public.nav_points (user_id, equity, units, nav, cause, batch_id)
-  values (p_user, v_equity, v_units, round(v_equity / v_units, 10), p_cause, p_batch);
+  insert into public.nav_points (user_id, equity, units, nav, cause, batch_id, cash_flow_id, trade_id, price_id)
+  values (p_user, v_equity, v_units,
+    case when v_units > 0 then round(v_equity / v_units, 10) else coalesce(public._last_nav(p_user), 1000) end, p_cause, p_batch,
+    coalesce((select max(id) from public.cash_flows where user_id = p_user), 0),
+    coalesce((select max(id) from public.trades where user_id = p_user), 0),
+    coalesce((select max(id) from public.prices where user_id = p_user), 0));
+end $$;
+
+-- 지난 기록을 취소하거나 고친 뒤 부른다. p_from부터 좌수와 기준가를 기록한 순서대로 다시 계산해,
+-- 처음부터 맞게 입력한 것과 같은 결과로 만든다. 중간에 돈이나 주식이 모자라지면 거절한다.
+create function public._rebuild_nav(p_user uuid, p_from bigint) returns void
+language plpgsql set search_path = '' as $$
+declare
+  n public.nav_points;
+  f record;
+  v_flow bigint := 0; v_trade bigint := 0; v_price bigint := 0; -- 바로 앞 시점
+  v_nav numeric; v_equity numeric; v_units numeric; v_delta numeric;
+begin
+  select cash_flow_id, trade_id, price_id, nav into v_flow, v_trade, v_price, v_nav
+  from public.nav_points where user_id = p_user and voided_at is null and id < p_from order by id desc limit 1;
+
+  for n in select * from public.nav_points where user_id = p_user and voided_at is null and id >= p_from order by id loop
+    v_equity := public._equity(p_user, coalesce(v_flow, 0), coalesce(v_trade, 0), coalesce(v_price, 0));
+    v_units := public._units(p_user, coalesce(v_flow, 0), coalesce(v_trade, 0));
+    for f in
+      select 'flow' as source, c.id, case c.kind when 'withdrawal' then -c.usd_amount else c.usd_amount end as amount,
+             c.kind = 'dividend' as earned
+      from public.cash_flows c where c.user_id = p_user and c.request_id = n.batch_id and c.canceled_at is null
+      union all
+      select 'trade', t.id, round(t.quantity * l.price, 2), false
+      from public.trades t join public.prices l on l.user_id = p_user and l.batch_id = t.request_id and l.ticker = t.ticker
+      where t.user_id = p_user and t.request_id = n.batch_id and t.kind = 'inherited' and t.canceled_at is null
+      order by 1, 2
+    loop
+      v_delta := case when f.earned and v_units > 0 then 0 else public._units_for(v_equity, v_units, f.amount, v_nav) end;
+      if f.source = 'flow' then update public.cash_flows set units_delta = v_delta where id = f.id;
+      else update public.trades set units_delta = v_delta where id = f.id;
+      end if;
+      v_equity := v_equity + f.amount;
+      v_units := v_units + v_delta;
+    end loop;
+
+    if public._cash(p_user, n.cash_flow_id, n.trade_id) < 0 then perform public._fail('insufficient_cash'); end if;
+    if exists (select 1 from public.trades where user_id = p_user and canceled_at is null and id <= n.trade_id
+               group by ticker having sum(case kind when 'sell' then -quantity else quantity end) < 0) then
+      perform public._fail('insufficient_shares');
+    end if;
+    v_equity := public._equity(p_user, n.cash_flow_id, n.trade_id, n.price_id);
+    v_units := public._units(p_user, n.cash_flow_id, n.trade_id);
+    if v_units <= 0 and v_equity > 0 then perform public._fail('has_later_records'); end if;
+    v_nav := case when v_units > 0 then round(v_equity / v_units, 10) else coalesce(v_nav, 1000) end;
+    update public.nav_points set equity = v_equity, units = v_units, nav = v_nav where id = n.id;
+    v_flow := n.cash_flow_id; v_trade := n.trade_id; v_price := n.price_id;
+  end loop;
+
+  -- 점검서의 기준이 된 기록이 사라졌으면 그 바로 앞 기록을 기준으로 삼는다.
+  update public.companies set peak_from_id = coalesce((select max(id) from public.nav_points
+    where user_id = p_user and voided_at is null and id <= peak_from_id), 0) where user_id = p_user and peak_from_id > 0;
 end $$;
 
 create function public._status(p_user uuid) returns jsonb
@@ -260,7 +331,7 @@ declare
   v_fx public.fx_rates;
   v_positions jsonb;
 begin
-  select n.nav into v_nav from public.nav_points n where n.user_id = p_user and n.voided_at is null order by n.id desc limit 1;
+  v_nav := public._last_nav(p_user);
   select max(n.nav) filter (where n.id >= c.peak_from_id), max(n.nav) into v_peak, v_all
   from public.nav_points n join public.companies c using (user_id) where n.user_id = p_user and n.voided_at is null;
   v_drawdown := coalesce(round((1 - v_nav / nullif(v_peak, 0)) * 100, 2), 0.00);
@@ -312,13 +383,15 @@ begin
   if public._cash(v_user) + v_signed < 0 then
     perform public._fail('insufficient_cash', jsonb_build_object('available', public._cash(v_user)::text));
   end if;
-  if v_kind <> 'dividend' or public._units(v_user) <= 0 then v_units := public._units_for(v_user, v_signed); end if;
+  if v_kind <> 'dividend' or public._units(v_user) <= 0 then
+    v_units := public._units_for(public._equity(v_user), public._units(v_user), v_signed, public._last_nav(v_user));
+  end if;
 
   insert into public.cash_flows (user_id, kind, usd_amount, krw_amount, fx_rate, fee_usd, occurred_on, units_delta, request_id)
   values (v_user, v_kind, v_amount, public._opt(p_flow, 'krw_amount'), public._opt(p_flow, 'fx_rate'),
           public._opt(p_flow, 'fee_usd'), public._date(p_flow, 'occurred_on', 'Asia/Seoul'), v_units, p_request_id)
   returning * into r;
-  perform public._add_nav_point(v_user, v_kind, null);
+  perform public._add_nav_point(v_user, v_kind, p_request_id);
   return r;
 end $$;
 
@@ -327,13 +400,32 @@ language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := public._lock_company();
   v_reason text := public._text(p_reason, 'reason');
+  v_request uuid;
+  v_point bigint;
 begin
   update public.cash_flows set canceled_at = now(), cancel_reason = v_reason
-  where id = p_id and user_id = v_user and canceled_at is null;
+  where id = p_id and user_id = v_user and canceled_at is null returning request_id into v_request;
   if not found then perform public._fail('wrong_status'); end if;
-  if public._cash(v_user) < 0 then perform public._fail('insufficient_cash'); end if;
-  if public._units(v_user) <= 0 and public._equity(v_user) > 0 then perform public._fail('has_later_records'); end if;
-  perform public._add_nav_point(v_user, 'cancel', null);
+  update public.nav_points set voided_at = now() where user_id = v_user and batch_id = v_request returning id into v_point;
+  perform public._rebuild_nav(v_user, v_point);
+end $$;
+
+-- 금액 오타를 고친다. 이미 쓴 돈의 입금은 취소할 수 없어서 따로 둔다.
+create function public.correct_cash_flow(p_id bigint, p_amount numeric, p_reason text) returns void
+language plpgsql security definer set search_path = '' as $$
+declare
+  v_user uuid := public._lock_company();
+  v_reason text := public._text(p_reason, 'reason');
+  v_amount numeric := public._cents(jsonb_build_object('usd_amount', p_amount::text), 'usd_amount');
+  v_request uuid;
+begin
+  update public.cash_flows set
+    corrections = corrections || jsonb_build_object('usd_amount', usd_amount::text, 'reason', v_reason, 'corrected_at', now()),
+    fx_rate = case when krw_amount is null then fx_rate else round(krw_amount / v_amount, 4) end,
+    usd_amount = v_amount
+  where id = p_id and user_id = v_user and canceled_at is null returning request_id into v_request;
+  if not found then perform public._fail('wrong_status'); end if;
+  perform public._rebuild_nav(v_user, (select id from public.nav_points where user_id = v_user and batch_id = v_request));
 end $$;
 
 create function public.record_prices(p_prices jsonb, p_price_date date, p_request_id uuid) returns void
@@ -355,20 +447,18 @@ begin
   perform public._add_nav_point(v_user, 'prices', p_request_id);
 end $$;
 
-create function public.void_last_prices(p_reason text) returns void
+create function public.void_prices(p_batch uuid, p_reason text) returns void
 language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := public._lock_company();
   v_reason text := public._text(p_reason, 'reason');
-  v_last public.nav_points;
+  v_point bigint;
 begin
-  select * into v_last from public.nav_points where user_id = v_user and voided_at is null order by id desc limit 1;
-  if v_last.cause is distinct from 'prices'
-     or exists (select 1 from public.companies where user_id = v_user and peak_from_id >= v_last.id) then
-    perform public._fail('has_later_records');
-  end if;
-  update public.prices set voided_at = now(), void_reason = v_reason where user_id = v_user and batch_id = v_last.batch_id;
-  update public.nav_points set voided_at = now() where id = v_last.id;
+  update public.nav_points set voided_at = now()
+  where user_id = v_user and batch_id = p_batch and cause = 'prices' and voided_at is null returning id into v_point;
+  if not found then perform public._fail('wrong_status'); end if;
+  update public.prices set voided_at = now(), void_reason = v_reason where user_id = v_user and batch_id = p_batch;
+  perform public._rebuild_nav(v_user, v_point);
 end $$;
 
 create function public.record_fx_rate(p_rate numeric, p_date date) returns void

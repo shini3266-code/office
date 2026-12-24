@@ -104,7 +104,7 @@ begin
     end if;
     insert into public.trades (user_id, kind, ticker, trade_date, quantity, price, units_delta, request_id)
     values (v_user, 'inherited', v_ticker, public._ny_today(), v_qty, public._num(h, 'avg_cost'),
-            public._units_for(v_user, round(v_qty * v_price, 2)), p_request_id);
+            public._units_for(public._equity(v_user), public._units(v_user), round(v_qty * v_price, 2), public._last_nav(v_user)), p_request_id);
     insert into public.prices (user_id, ticker, price, price_date, batch_id)
     values (v_user, v_ticker, v_price, public._ny_today(), p_request_id);
   end loop;
@@ -128,7 +128,9 @@ begin
     perform public._fail('invalid_input', '{"field":"ratio"}');
   end if;
   if v_held <= 0 then perform public._fail('insufficient_shares'); end if;
-  if exists (select 1 from public.trades where user_id = v_user and ticker = v_ticker and canceled_at is null and trade_date > v_date) then
+  -- 분할은 장이 열리기 전에 적용되므로, 그날의 매매는 이미 분할된 수량이다.
+  if exists (select 1 from public.trades where user_id = v_user and ticker = v_ticker and canceled_at is null
+      and (trade_date > v_date or trade_date = v_date and kind in ('buy', 'sell'))) then
     perform public._fail('has_later_records');
   end if;
 
@@ -159,6 +161,7 @@ declare
   v_user uuid := public._lock_company();
   v_reason text := public._text(p_reason, 'reason');
   t public.trades;
+  v_point bigint;
 begin
   select * into t from public.trades where id = p_id and user_id = v_user and canceled_at is null;
   if not found then perform public._fail('wrong_status'); end if;
@@ -171,11 +174,9 @@ begin
   update public.trades set canceled_at = now(), cancel_reason = v_reason where id = t.id;
   update public.prices set voided_at = now(), void_reason = v_reason
   where user_id = v_user and batch_id = t.request_id and ticker = t.ticker and voided_at is null;
-  update public.nav_points set voided_at = now() where user_id = v_user and batch_id = t.request_id and voided_at is null;
-
-  if public._held(v_user, t.ticker) < 0 then perform public._fail('insufficient_shares'); end if;
-  if public._cash(v_user) < 0 then perform public._fail('insufficient_cash'); end if;
-  if public._units(v_user) <= 0 and public._equity(v_user) > 0 then perform public._fail('has_later_records'); end if;
+  select id into v_point from public.nav_points where user_id = v_user and batch_id = t.request_id;
+  update public.nav_points set voided_at = now() where id = v_point
+    and not exists (select 1 from public.trades where user_id = v_user and request_id = t.request_id and canceled_at is null);
   update public.proposals set status = 'approved', updated_at = now() where id = t.proposal_id and status = 'filled';
-  perform public._add_nav_point(v_user, 'cancel', null);
+  perform public._rebuild_nav(v_user, v_point);
 end $$;

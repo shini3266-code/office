@@ -21,6 +21,7 @@ export type CompanyStatus = {
   nav: string | null; peak: string | null; all_time_peak: string | null;
   drawdown_pct: string; buy_blocked: boolean;
   positions: Position[]; exit_conditions: Record<string, ExitCondition[]>;
+  price_entries: { batch_id: string; price_date: string; prices: { ticker: string; price: string }[] }[];
 };
 
 export type Side = "buy" | "sell";
@@ -47,7 +48,7 @@ export type AccidentCode = "no_approval" | "before_approval" | "expired" | "over
 export type Trade = {
   id: number; proposal_id: string | null; kind: "buy" | "sell" | "inherited" | "split"; ticker: string; trade_date: string;
   quantity: string; price: string; fee: string; tax: string; fx_rate: string | null;
-  accident_codes: AccidentCode[]; accident_note: string | null; created_at: string;
+  accident_codes: AccidentCode[]; accident_note: string | null; request_id: string; created_at: string;
   canceled_at: string | null; cancel_reason: string | null;
 };
 export type TradeInput = {
@@ -56,7 +57,8 @@ export type TradeInput = {
 };
 export type CashFlow = {
   id: number; kind: "deposit" | "withdrawal" | "dividend"; usd_amount: string; krw_amount: string | null;
-  fx_rate: string | null; fee_usd: string | null; occurred_on: string; created_at: string;
+  fx_rate: string | null; fee_usd: string | null; occurred_on: string;
+  corrections: { usd_amount: string; reason: string; corrected_at: string }[]; request_id: string; created_at: string;
   canceled_at: string | null; cancel_reason: string | null;
 };
 export type CashFlowInput = {

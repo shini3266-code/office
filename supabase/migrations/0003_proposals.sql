@@ -201,7 +201,8 @@ end $$;
 
 -- 공개 함수 ---------------------------------------------------------------
 
-create function public.save_draft(p_id uuid, p_draft jsonb) returns uuid
+-- 저장한 시각을 돌려준다. 다른 기기에서 고친 글을 알아챌 때 쓴다.
+create function public.save_draft(p_id uuid, p_draft jsonb) returns timestamptz
 language plpgsql security definer set search_path = '' as $$
 declare
   v_user uuid := public._lock_company();
@@ -213,13 +214,13 @@ begin
   end if;
   select * into p from public.proposals where id = p_id;
   if not found then
-    insert into public.proposals (id, user_id, side, draft) values (p_id, v_user, p_draft ->> 'side', p_draft);
-    return p_id;
+    insert into public.proposals (id, user_id, side, draft) values (p_id, v_user, p_draft ->> 'side', p_draft) returning * into p;
+    return p.updated_at;
   end if;
   if p.user_id <> v_user then perform public._fail('invalid_input', '{"field":"id"}'); end if;
   if p.status <> 'draft' then perform public._fail('wrong_status'); end if;
-  update public.proposals set draft = p_draft, side = p_draft ->> 'side', updated_at = now() where id = p_id;
-  return p_id;
+  update public.proposals set draft = p_draft, side = p_draft ->> 'side', updated_at = now() where id = p_id returning * into p;
+  return p.updated_at;
 end $$;
 
 create function public.submit_proposal(p_id uuid) returns public.proposals
@@ -334,5 +335,11 @@ begin
     'available_cash', round(public._cash(v_user)
       - coalesce((select sum(amount) from public._open_approvals(v_user) where side = 'buy'), 0), 2)::text,
     'exit_conditions', coalesce((select jsonb_object_agg(ticker, public._exit_conditions(v_user, ticker))
-      from public._positions(v_user)), '{}'));
+      from public._positions(v_user)), '{}'),
+    -- 최근에 직접 입력한 현재가. 오타를 골라 취소할 때 쓴다.
+    'price_entries', coalesce((select jsonb_agg(jsonb_build_object('batch_id', n.batch_id, 'price_date', l.price_date, 'prices', l.prices) order by n.id desc)
+      from (select id, batch_id from public.nav_points where user_id = v_user and cause = 'prices' and voided_at is null order by id desc limit 10) n
+      cross join lateral (select min(price_date) as price_date,
+          jsonb_agg(jsonb_build_object('ticker', ticker, 'price', trim_scale(price)::text) order by ticker) as prices
+        from public.prices where user_id = v_user and batch_id = n.batch_id) l), '[]'));
 end $$;

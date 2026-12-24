@@ -6,6 +6,7 @@ import type { Api } from "../../src/data/api";
 import type { CompanyData, Draft } from "../../src/data/types";
 import ApprovalRoom from "../../src/pages/approvals/ApprovalRoom";
 import { displayState, emptyDraft, missingFields, review } from "../../src/pages/approvals/state";
+import { keepLocal } from "../../src/pages/approvals/drafts";
 import { companyData, position, proposal, stubApi } from "./setup";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
@@ -14,6 +15,7 @@ const show = (api: Partial<Api>, data: Partial<CompanyData> = {}, now = NOW) => 
   const ui = <ApprovalRoom api={stubApi(api)} data={companyData(data)} refresh={refresh} toast={() => {}} now={now} />;
   return { refresh, ui, ...render(ui) };
 };
+const SAVED = "2026-12-25T00:00:01Z";
 const full = proposal().draft;
 
 test("상태 이름은 시각에 따라 바뀐다", () => {
@@ -42,7 +44,7 @@ test("빈칸은 담당 임원이 짚어 준다", () => {
 test("결재서를 쓰고 제출하면 저장한 뒤 제출한다", async () => {
   const user = userEvent.setup();
   const calls: string[] = [];
-  const saveDraft = vi.fn(async (_id: string, _d: Draft) => { calls.push("save"); });
+  const saveDraft = vi.fn(async (_id: string, _d: Draft) => { calls.push("save"); return SAVED; });
   const { refresh } = show({ saveDraft, submitProposal: vi.fn(async () => { calls.push("submit"); }) });
   await user.click(screen.getByRole("button", { name: "매수 결재서 쓰기" }));
   const type = async (label: string, text: string) => user.type(screen.getByLabelText(label), text);
@@ -71,7 +73,7 @@ test("결재서를 쓰고 제출하면 저장한 뒤 제출한다", async () => 
 
 test("빈칸이 있으면 제출하지 않고 임원의 지적을 보여준다", async () => {
   const user = userEvent.setup();
-  show({ saveDraft: vi.fn(async () => {}) });
+  show({ saveDraft: vi.fn(async () => SAVED) });
   await user.click(screen.getByRole("button", { name: "매수 결재서 쓰기" }));
   await user.click(screen.getByRole("button", { name: "제출하고 24시간 숙성" }));
   const notes = screen.getByRole("region", { name: "임원 검토 의견" });
@@ -140,7 +142,7 @@ test("로그인이 풀려도 쓰던 글이 돌아온다", async () => {
 test("매도 조건을 고르면 바로 승인할 수 있다고 알려준다", async () => {
   const user = userEvent.setup();
   const status = { ...companyData().status, positions: [position()], exit_conditions: { AAPL: [{ id: "p:c1", text: "매출 감소" }] } };
-  const saveDraft = vi.fn(async (_id: string, _d: Draft) => {});
+  const saveDraft = vi.fn(async (_id: string, _d: Draft) => SAVED);
   show({ saveDraft, submitProposal: vi.fn(async () => {}) }, { status });
   await user.click(screen.getByRole("button", { name: "매도 결재서 쓰기" }));
   await user.selectOptions(screen.getByLabelText("보유 종목"), "AAPL");
@@ -155,4 +157,62 @@ test("매도 조건을 고르면 바로 승인할 수 있다고 알려준다", a
 test("보유 종목이 없으면 매도 결재서를 쓸 수 없다", () => {
   show({});
   expect(screen.getByRole<HTMLButtonElement>("button", { name: "매도 결재서 쓰기" }).disabled).toBe(true);
+});
+
+const draftOf = (ticker: string, updated_at: string) => proposal({ status: "draft", ticker: null, draft: { ...full, ticker }, updated_at });
+
+test("다른 기기에서 더 고친 글이 있으면 덮어쓰지 않고 고르게 한다", async () => {
+  const user = userEvent.setup();
+  const server = draftOf("NEWER", "2026-12-24T12:00:00Z");
+  keepLocal(server.id, { ...full, ticker: "OLDER" }, "2026-12-24T09:00:00Z");
+  show({}, { proposals: [server] });
+  await user.click(screen.getByRole("button", { name: /작성 중/ }));
+  expect(screen.queryByLabelText("티커")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "서버의 글로 이어 쓰기" }));
+  expect(screen.getByLabelText<HTMLInputElement>("티커").value).toBe("NEWER");
+});
+
+test("이 기기의 글을 고르면 그 글로 이어 쓴다. 서버 글이 그대로면 묻지 않는다", async () => {
+  const user = userEvent.setup();
+  const server = draftOf("NEWER", "2026-12-24T12:00:00Z");
+  keepLocal(server.id, { ...full, ticker: "OLDER" }, "2026-12-24T09:00:00Z");
+  const { unmount } = show({}, { proposals: [server] });
+  await user.click(screen.getByRole("button", { name: /작성 중/ }));
+  await user.click(screen.getByRole("button", { name: "이 기기의 글로 이어 쓰기" }));
+  expect(screen.getByLabelText<HTMLInputElement>("티커").value).toBe("OLDER");
+  unmount();
+  keepLocal(server.id, { ...full, ticker: "MINE" }, server.updated_at);
+  show({}, { proposals: [server] });
+  await user.click(screen.getByRole("button", { name: /작성 중/ }));
+  expect(screen.getByLabelText<HTMLInputElement>("티커").value).toBe("MINE");
+});
+
+test("쓰던 결재서는 한 번 더 확인하고 버린다", async () => {
+  const user = userEvent.setup();
+  const closeProposal = vi.fn(async () => {});
+  const p = draftOf("AAPL", "2026-12-24T12:00:00Z");
+  const { unmount } = show({ closeProposal }, { proposals: [p] });
+  await user.click(screen.getByRole("button", { name: /작성 중/ }));
+  await user.click(screen.getByRole("button", { name: "결재서 버리기" }));
+  expect(closeProposal).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "정말 버리기" }));
+  await waitFor(() => expect(closeProposal).toHaveBeenCalledWith(p.id, "withdraw", expect.any(String)));
+  unmount();
+
+  keepLocal("local-only", { ...full, ticker: "TEMP" }, null); // 서버에 간 적 없는 글은 이 기기에서만 지운다
+  show({});
+  await user.click(screen.getByRole("button", { name: /TEMP/ }));
+  await user.click(screen.getByRole("button", { name: "결재서 버리기" }));
+  await user.click(screen.getByRole("button", { name: "정말 버리기" }));
+  expect(await screen.findByText(/대기 중인 결재가 없습니다/)).toBeTruthy();
+});
+
+test("매도를 승인할 때 어떤 매도 조건을 골랐는지 보여준다", async () => {
+  const user = userEvent.setup();
+  const buy = proposal({ id: "buy-1", status: "filled" });
+  const sell = proposal({ id: "sell-1", side: "sell", quantity: "5", exit_condition_id: "buy-1:c1",
+    draft: { side: "sell", ticker: "AAPL", company_name: "애플", quantity: "5", exit_condition_id: "buy-1:c1", memo: { reason: "두 분기 감소" } } });
+  show({}, { proposals: [buy, sell] });
+  await user.click(screen.getByRole("button", { name: /승인 가능/ }));
+  expect(screen.getByText("매출 감소")).toBeTruthy();
 });

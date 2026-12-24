@@ -70,3 +70,8 @@ export const inherit = (u: User, holdings: object[], requestId: string = randomU
   rpc(u.db, "record_inherited", { p_holdings: holdings, p_request_id: requestId });
 export const split = (u: User, ticker: string, p_new: number, p_old: number, p_price: string, date = nyDate()) =>
   rpc(u.db, "record_split", { p_ticker: ticker, p_new, p_old, p_price, p_date: date, p_request_id: randomUUID() });
+/** 가장 최근에 입력한 현재가를 취소한다. */
+export const voidPrices = async (u: User, batch?: string) =>
+  rpc(u.db, "void_prices", { p_batch: batch ?? (await status(u)).price_entries[0].batch_id, p_reason: "오타" });
+export const correct = (u: User, p_id: string, p_amount: string) =>
+  rpc(u.db, "correct_cash_flow", { p_id, p_amount, p_reason: "금액 오타" });

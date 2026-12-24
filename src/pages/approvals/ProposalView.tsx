@@ -1,16 +1,16 @@
 import { useState } from "react";
 import { usd } from "../../data/format";
 import { remaining, seoulTime } from "../../data/time";
-import type { BuyMemo, Proposal } from "../../data/types";
+import type { BuyMemo, CompanyData, Draft, Proposal } from "../../data/types";
 import type { Ctx } from "../../data/useCompany";
 import { ErrorNote, TextArea, useAction, Win } from "../../ui";
 import { displayState } from "./state";
 
 const QUESTION = "직원이 이 근거로 회사 돈을 쓰겠다고 하면 결재해 줄까?";
 
-function Memo({ p }: { p: Proposal }) {
-  if (p.side === "sell") return <dl className="memo"><dt>파는 이유와 근거</dt><dd>{p.draft.memo.reason}</dd></dl>;
-  const m = p.draft.memo as BuyMemo;
+export function Memo({ draft }: { draft: Draft }) {
+  if (draft.side === "sell") return <dl className="memo"><dt>파는 이유와 근거</dt><dd>{draft.memo.reason}</dd></dl>;
+  const m = draft.memo as BuyMemo;
   return (
     <dl className="memo">
       <dt>사는 이유</dt><dd><ol>{m.reasons.map((r, i) => <li key={i}>{r}</li>)}</ol></dd>
@@ -22,6 +22,13 @@ function Memo({ p }: { p: Proposal }) {
       <dt>최악의 경우</dt><dd>{usd(m.worst_loss_usd)} 손실 · {m.worst_impact}</dd>
     </dl>
   );
+}
+
+/** 조건 번호는 "<결재서 번호>:c1" 또는 "holding:c1"이다. 다 팔고 나면 현황에서 빠지므로 결재서에서도 찾는다. */
+function exitCondition(data: CompanyData, p: Proposal): string | undefined {
+  const [source, id] = p.exit_condition_id!.split(":");
+  return data.status.exit_conditions[p.ticker!]?.find((c) => c.id === p.exit_condition_id)?.text
+    ?? data.proposals.find((x) => x.id === source)?.draft.memo.exit_conditions?.find((c) => c.id === id)?.text;
 }
 
 export default function ProposalView({ api, data, refresh, toast, now, p, onClose, onEdit }: Ctx & { now: Date; p: Proposal; onClose: () => void; onEdit: () => void }) {
@@ -39,7 +46,10 @@ export default function ProposalView({ api, data, refresh, toast, now, p, onClos
         <span className={`mini-badge ${state === "승인 가능" ? "yellow" : state === "승인됨" ? "mint" : "lav"}`}>{state}</span>
       </div>
       <p className="lead">{p.side === "buy" ? `${usd(p.amount_usd)}까지 · 한 주에 최고 ${usd(p.max_price_usd)}` : `${p.quantity}주 매도`}</p>
-      <Memo p={p} />
+      <Memo draft={p.draft} />
+      {p.exit_condition_id ? (
+        <dl className="memo"><dt>해당한 매도 조건 (미리 정한 것이라 숙성을 건너뜀)</dt><dd>{exitCondition(data, p) ?? "조건 기록을 찾을 수 없습니다"}</dd></dl>
+      ) : null}
       {p.approval_answer ? <p className="note"><b>{QUESTION}</b><br />{p.approval_answer}</p> : null}
 
       {state === "숙성 중" ? <p className="note warn">숙성이 끝날 때까지 {remaining(p.ready_at!, now)} 남았습니다. ({seoulTime(p.ready_at!)})</p> : null}

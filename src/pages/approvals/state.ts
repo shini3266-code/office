@@ -42,6 +42,14 @@ export function normalize(d: Draft): Draft {
   };
 }
 
+/** 이 기기에 남은 글이 서버의 글보다 먼저 쓰인 것이고 내용도 다르면 어느 쪽을 쓸지 물어야 한다. */
+export function conflicts(local: { draft: Draft; base: string | null }, server: Proposal): boolean {
+  if (local.base && Date.parse(server.updated_at) <= Date.parse(local.base)) return false;
+  const text = (v: unknown): string => (Array.isArray(v) ? `[${v.map(text)}]` : v && typeof v === "object"
+    ? `{${Object.entries(v).filter(([, x]) => x !== undefined).sort(([a], [b]) => (a < b ? -1 : 1)).map(([k, x]) => `${k}:${text(x)}`)}}` : JSON.stringify(v));
+  return text(normalize(local.draft)) !== text(normalize(server.draft));
+}
+
 const filled = (v: unknown) => typeof v === "string" && v.trim() !== "";
 const bears = (m: Partial<BuyMemo>) => (m.bear_cases ?? []).filter((b) => filled(b.risk) && filled(b.answer)).length;
 const reasons = (m: Partial<BuyMemo>) => (m.reasons ?? []).filter(filled).length;

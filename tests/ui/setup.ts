@@ -1,9 +1,9 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import type { Api } from "../../src/data/api";
-import type { CompanyData, Position, Proposal, Trade } from "../../src/data/types";
+import type { CashFlow, CompanyData, Position, Proposal, Trade } from "../../src/data/types";
 
-afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); location.hash = ""; });
+afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); sessionStorage.clear(); location.hash = ""; });
 
 /** 필요한 함수만 갈아 끼우는 가짜 서버. 나머지를 부르면 테스트가 실패한다. */
 export function stubApi(over: Partial<Api> = {}): Api {
@@ -25,7 +25,7 @@ export function companyData(over: Partial<CompanyData> = {}): CompanyData {
       drawdown_pct: "15", approval_valid_days: 7, price_valid_days: 7 }],
     status: { cash: "9000.00", available_cash: "9000.00", equity: "10000.00", equity_krw: null, fx_rate: null, fx_date: null,
       nav: "1000.000000", peak: "1000.000000", all_time_peak: "1000.000000", drawdown_pct: "0.00", buy_blocked: false,
-      positions: [], exit_conditions: {} },
+      positions: [], exit_conditions: {}, price_entries: [] },
     proposals: [], trades: [], cashFlows: [], reviews: [], ...over,
   };
 }
@@ -43,5 +43,10 @@ export const proposal = (over: Partial<Proposal> = {}): Proposal => ({
 
 export const tradeRow = (over: Partial<Trade> = {}): Trade => ({
   id: 1, proposal_id: null, kind: "buy", ticker: "AAPL", trade_date: "2026-12-23", quantity: "1", price: "100", fee: "0", tax: "0",
-  fx_rate: "1400", accident_codes: [], accident_note: null, created_at: "2026-12-23T00:00:00Z", canceled_at: null, cancel_reason: null, ...over,
+  fx_rate: "1400", accident_codes: [], accident_note: null, request_id: "r1", created_at: "2026-12-23T00:00:00Z", canceled_at: null, cancel_reason: null, ...over,
+});
+
+export const flowRow = (over: Partial<CashFlow> = {}): CashFlow => ({
+  id: 1, kind: "deposit", usd_amount: "10000", krw_amount: null, fx_rate: null, fee_usd: null, occurred_on: "2026-12-01",
+  corrections: [], request_id: "f1", created_at: "2026-12-01T00:00:00Z", canceled_at: null, cancel_reason: null, ...over,
 });

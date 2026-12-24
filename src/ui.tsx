@@ -72,23 +72,45 @@ export function useAction() {
       setBusy(false);
     }
   }, []);
-  return { busy, error, run };
+  const clear = useCallback(() => setError(""), []);
+  return { busy, error, run, clear };
 }
 
 /** 서버에 보내기 전에 화면에서 알려줄 말 */
 export class Notice extends Error {}
 
-/** 같은 내용을 다시 보내면 같은 번호를, 내용이 바뀌거나 저장에 성공하면 새 번호를 준다. */
-export function useRequestId() {
-  const last = useRef({ key: "", id: "" });
-  return {
+/**
+ * 같은 내용을 다시 보내면 같은 번호를, 내용이 바뀌거나 저장에 성공하면 새 번호를 준다.
+ * keep을 주면 화면을 옮겨도 번호를 잊지 않고, 실패한 줄 알았던 기록이 saved에 있으면 onFound를 부른다.
+ */
+export function useRequestId(keep?: { name: string; saved: { request_id: string }[]; onFound: () => void }) {
+  const storage = keep && `office.request.${keep.name}`;
+  const [last] = useState(() => {
+    const empty = { key: "", id: "", failed: false };
+    try { return { ...empty, ...JSON.parse((storage && sessionStorage.getItem(storage)) || "{}"), failed: true }; } catch { return empty; }
+  });
+  const write = () => {
+    if (!storage) return;
+    try { if (last.id) sessionStorage.setItem(storage, JSON.stringify(last)); else sessionStorage.removeItem(storage); } catch { /* 저장할 수 없으면 화면을 옮길 때 잊는다 */ }
+  };
+  const request = {
     idFor(payload: unknown): string {
       const key = JSON.stringify(payload);
-      if (last.current.key !== key) last.current = { key, id: crypto.randomUUID() };
-      return last.current.id;
+      if (last.key !== key) Object.assign(last, { key, id: crypto.randomUUID() });
+      last.failed = false;
+      write();
+      return last.id;
     },
-    done() { last.current = { key: "", id: "" }; },
+    done() { Object.assign(last, { key: "", id: "", failed: false }); write(); },
+    failed() { last.failed = true; },
   };
+  const found = !!last.id && !!keep?.saved.some((r) => r.request_id === last.id);
+  useEffect(() => {
+    if (!found || !last.failed) return;
+    request.done();
+    keep!.onFound();
+  });
+  return request;
 }
 
 export function useNow(everyMs = 30_000): Date {

@@ -131,7 +131,9 @@ describe("매수 결재", () => {
   test("쓰다 만 숫자도 임시 저장된다", async () => {
     const me = await company(db, "10000");
     const id = randomUUID();
-    await rpc(me.db, "save_draft", { p_id: id, p_draft: { side: "buy", amount_usd: "12." } });
+    const saved = await rpc(me.db, "save_draft", { p_id: id, p_draft: { side: "buy", amount_usd: "12." } });
+    const { rows: [row] } = await db.admin.query("select to_jsonb(updated_at) as at from proposals where id = $1", [id]);
+    expect(saved).toBe(row.at);
     await expectCode(rpc(me.db, "submit_proposal", { p_id: id }), "incomplete");
   });
 

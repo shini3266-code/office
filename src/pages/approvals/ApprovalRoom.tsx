@@ -4,15 +4,15 @@ import { remaining, seoulTime } from "../../data/time";
 import type { Draft, Proposal, Side } from "../../data/types";
 import type { Ctx } from "../../data/useCompany";
 import { Win } from "../../ui";
-import { localDrafts } from "./drafts";
+import { dropLocal, keepLocal, localDrafts } from "./drafts";
 import Editor from "./Editor";
-import ProposalView from "./ProposalView";
-import { byUrgency, displayState, emptyDraft } from "./state";
+import ProposalView, { Memo } from "./ProposalView";
+import { byUrgency, conflicts, displayState, emptyDraft } from "./state";
 
 /** 이 기기에만 있는 글도 목록에 넣는다. */
 function withLocal(proposals: Proposal[]): Proposal[] {
   const known = new Set(proposals.map((p) => p.id));
-  const only = Object.entries(localDrafts()).filter(([id]) => !known.has(id)).map(([id, draft]): Proposal => ({
+  const only = Object.entries(localDrafts()).filter(([id]) => !known.has(id)).map(([id, { draft }]): Proposal => ({
     id, side: draft.side, status: "draft", draft, ticker: null, company_name: null, amount_usd: null, max_price_usd: null, quantity: null,
     exit_condition_id: null, rule_version: null, submitted_at: null, ready_at: null, approved_at: null, expires_at: null,
     approval_answer: null, created_at: "", updated_at: "",
@@ -36,9 +36,32 @@ export default function ApprovalRoom(ctx: Ctx & { now: Date }) {
 
   const p = open && list.find((x) => x.id === open.id);
   if (open && (open.fresh || p?.status === "draft")) {
-    const initial = open.fresh ?? localDrafts()[open.id] ?? { ...emptyDraft(p!.side), ...p!.draft, memo: { ...emptyDraft(p!.side).memo, ...p!.draft.memo } };
+    const local = localDrafts()[open.id];
+    const server = data.proposals.find((x) => x.id === open.id);
+    if (!open.fresh && local && server && conflicts(local, server)) {
+      const choose = (keep: "local" | "server") => {
+        if (keep === "local") keepLocal(open.id, local.draft, server.updated_at); else dropLocal(open.id);
+        setOpen({ id: open.id });
+      };
+      return (
+        <Win title="🖋️ 어느 글로 이어 쓸까요?">
+          <p className="note warn">다른 기기에서 저장한 글이 더 새롭습니다. 고르지 않은 글은 사라집니다.</p>
+          <div className="page-grid">
+            {([["server", "서버의 글", server.draft, `${seoulTime(server.updated_at)}에 저장`], ["local", "이 기기의 글", local.draft, "서버에 저장하지 못한 글"]] as const).map(([key, name, draft, when]) => (
+              <section key={key} className="row-card" aria-label={name}>
+                <h3 className="form-title">{name}: {draft.ticker || "종목 미정"}</h3>
+                <p className="note">{when}</p>
+                <button className="btn" onClick={() => choose(key)}>{name}로 이어 쓰기</button>
+                <Memo draft={{ ...emptyDraft(draft.side), ...draft, memo: { ...emptyDraft(draft.side).memo, ...draft.memo } }} />
+              </section>
+            ))}
+          </div>
+        </Win>
+      );
+    }
+    const initial = open.fresh ?? local?.draft ?? { ...emptyDraft(p!.side), ...p!.draft, memo: { ...emptyDraft(p!.side).memo, ...p!.draft.memo } };
     if (initial.memo.exit_conditions && !initial.memo.exit_conditions.length) initial.memo.exit_conditions = [{ id: "c1", text: "" }];
-    return <Editor key={open.id} {...ctx} id={open.id} initial={initial} onClose={close} />;
+    return <Editor key={open.id} {...ctx} id={open.id} initial={initial} base={open.fresh ? null : local ? local.base : server?.updated_at ?? null} onClose={close} />;
   }
   if (p) return <ProposalView key={p.id} {...ctx} p={p} onClose={close} onEdit={() => setOpen({ id: p.id })} />;
 

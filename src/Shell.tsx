@@ -52,7 +52,10 @@ export default function Shell({ api }: { api: Api }) {
       <main className="page-shell"><div className="wrap">
         <ErrorNote text={startError || error} />
         {startError || error
-          ? <button className="btn" onClick={() => location.reload()}>다시 시도</button>
+          ? <div className="btn-row">
+              <button className="btn" onClick={() => location.reload()}>다시 시도</button>
+              <button className="btn btn-ghost" onClick={() => void api.signOut().catch(() => {}).then(() => { setStartError(""); setSignedIn(false); })}>다시 로그인</button>
+            </div>
           : <p className="lead" role="status">사무실 불을 켜는 중…</p>}
       </div></main>
     );

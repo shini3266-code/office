@@ -108,3 +108,13 @@ test("로그인 → 창업 전이면 창업 화면, 창업 뒤에는 회사 화�
   await user.click(screen.getByRole("button", { name: "창업하기" }));
   expect(await screen.findByRole("link", { name: /사규집/ })).toBeTruthy();
 });
+
+test("로그인이 풀린 채 열리면 다시 로그인할 수 있다", async () => {
+  const user = userEvent.setup();
+  render(<Shell api={stubApi({
+    isSignedIn: async () => true, load: async () => { throw { code: "PGRST301", message: "JWT expired" }; },
+    signOut: async () => { throw new TypeError("Failed to fetch"); }, onSignedOut: () => () => {},
+  })} />);
+  await user.click(await screen.findByRole("button", { name: "다시 로그인" }));
+  expect(await screen.findByLabelText("이메일")).toBeTruthy();
+});

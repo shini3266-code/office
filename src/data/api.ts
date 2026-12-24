@@ -12,10 +12,10 @@ export const TABLES = {
   proposal_events: { key: "id", columns: "id,proposal_id,user_id,kind,note,created_at" },
   holding_memos: { key: "ticker", columns: "user_id,ticker,memo,updated_at" },
   trades: { key: "id", columns: "id,user_id,proposal_id,kind,ticker,trade_date,quantity::text,price::text,fee::text,tax::text,fx_rate::text,units_delta::text,accident_codes,accident_note,request_id,created_at,canceled_at,cancel_reason" },
-  cash_flows: { key: "id", columns: "id,user_id,kind,usd_amount::text,krw_amount::text,fx_rate::text,fee_usd::text,occurred_on,units_delta::text,request_id,created_at,canceled_at,cancel_reason" },
+  cash_flows: { key: "id", columns: "id,user_id,kind,usd_amount::text,krw_amount::text,fx_rate::text,fee_usd::text,occurred_on,units_delta::text,corrections,request_id,created_at,canceled_at,cancel_reason" },
   prices: { key: "id", columns: "id,user_id,ticker,price::text,price_date,batch_id,created_at,voided_at,void_reason" },
   fx_rates: { key: "id", columns: "id,user_id,krw_per_usd::text,rate_date,created_at" },
-  nav_points: { key: "id", columns: "id,user_id,equity::text,units::text,nav::text,cause,batch_id,created_at,voided_at" },
+  nav_points: { key: "id", columns: "id,user_id,equity::text,units::text,nav::text,cause,batch_id,cash_flow_id,trade_id,price_id,created_at,voided_at" },
   drawdown_reviews: { key: "id", columns: "id,user_id,body,nav::text,peak::text,created_at" },
 } as const;
 
@@ -37,10 +37,13 @@ export interface Api {
   recordCashFlow(flow: CashFlowInput, requestId: string): Promise<void>;
   cancelCashFlow(id: number, reason: string): Promise<void>;
   recordPrices(prices: { ticker: string; price: string }[], date: string, requestId: string): Promise<void>;
-  voidLastPrices(reason: string): Promise<void>;
+  /** 이미 쓴 돈의 입금은 취소할 수 없어서 금액만 고친다. */
+  correctCashFlow(id: number, amount: string, reason: string): Promise<void>;
+  voidPrices(batchId: string, reason: string): Promise<void>;
   recordFxRate(rate: string, date: string): Promise<void>;
   fileDrawdownReview(body: string): Promise<void>;
-  saveDraft(id: string, draft: Draft): Promise<void>;
+  /** 저장한 시각을 돌려준다. */
+  saveDraft(id: string, draft: Draft): Promise<string>;
   submitProposal(id: string): Promise<void>;
   reviseProposal(id: string): Promise<void>;
   approveProposal(id: string, answer: string): Promise<void>;
@@ -116,7 +119,8 @@ export function createSupabaseApi(client: SupabaseClient): Api {
     recordCashFlow: (p_flow, p_request_id) => call("record_cash_flow", { p_flow, p_request_id }),
     cancelCashFlow: (p_id, p_reason) => call("cancel_cash_flow", { p_id, p_reason }),
     recordPrices: (p_prices, p_price_date, p_request_id) => call("record_prices", { p_prices, p_price_date, p_request_id }),
-    voidLastPrices: (p_reason) => call("void_last_prices", { p_reason }),
+    correctCashFlow: (p_id, p_amount, p_reason) => call("correct_cash_flow", { p_id, p_amount, p_reason }),
+    voidPrices: (p_batch, p_reason) => call("void_prices", { p_batch, p_reason }),
     recordFxRate: (p_rate, p_date) => call("record_fx_rate", { p_rate, p_date }),
     fileDrawdownReview: (p_body) => call("file_drawdown_review", { p_body }),
     saveDraft: (p_id, p_draft) => call("save_draft", { p_id, p_draft }),
