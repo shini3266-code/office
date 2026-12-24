@@ -1,7 +1,9 @@
 import { afterAll, beforeAll, expect, test, vi } from "vitest";
 import { createSupabaseApi, TABLES } from "../../src/data/api";
 import { ERROR_CODES, errorMessage } from "../../src/data/errors";
+import { emptyDraft, missingFields } from "../../src/pages/approvals/state";
 import { startDb, type Db } from "../db/harness";
+import { proposal } from "./setup";
 
 let db: Db;
 beforeAll(async () => { db = await startDb(); });
@@ -90,4 +92,15 @@ test("1000행이 넘는 표도 끝까지 읽는다", async () => {
   expect(backup.format).toBe(1);
   expect(Object.keys(backup.tables).sort()).toEqual(Object.keys(TABLES).sort());
   expect(backup.tables.trades.map((r: any) => r.id)).toEqual(Array.from({ length: total }, (_, i) => i));
+});
+
+test("화면의 빈칸 판정이 서버와 같다", async () => {
+  const full = proposal().draft;
+  const cases = [emptyDraft("buy"), emptyDraft("sell"), full,
+    ...Object.keys(full.memo).map((k) => ({ ...full, memo: { ...full.memo, [k]: undefined } })),
+    { ...full, memo: { ...full.memo, reasons: ["하나", "둘", " "] } }, { ...full, amount_usd: " " }];
+  for (const d of cases) {
+    const { rows } = await db.admin.query("select _missing($1) as m", [JSON.stringify(d)]);
+    expect(missingFields(d)).toEqual(rows[0].m);
+  }
 });

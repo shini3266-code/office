@@ -1,0 +1,70 @@
+import { useState } from "react";
+import { usd } from "../../data/format";
+import { remaining, seoulTime } from "../../data/time";
+import type { Draft, Proposal, Side } from "../../data/types";
+import type { Ctx } from "../../data/useCompany";
+import { Win } from "../../ui";
+import { localDrafts } from "./drafts";
+import Editor from "./Editor";
+import ProposalView from "./ProposalView";
+import { byUrgency, displayState, emptyDraft } from "./state";
+
+/** 이 기기에만 있는 글도 목록에 넣는다. */
+function withLocal(proposals: Proposal[]): Proposal[] {
+  const known = new Set(proposals.map((p) => p.id));
+  const only = Object.entries(localDrafts()).filter(([id]) => !known.has(id)).map(([id, draft]): Proposal => ({
+    id, side: draft.side, status: "draft", draft, ticker: null, company_name: null, amount_usd: null, max_price_usd: null, quantity: null,
+    exit_condition_id: null, rule_version: null, submitted_at: null, ready_at: null, approved_at: null, expires_at: null,
+    approval_answer: null, created_at: "", updated_at: "",
+  }));
+  return [...only, ...proposals];
+}
+
+function detail(p: Proposal, now: Date): string {
+  const state = displayState(p, now);
+  if (state === "숙성 중") return `${remaining(p.ready_at!, now)} 뒤 승인 가능`;
+  if (state === "승인됨") return `${seoulTime(p.expires_at!)}까지`;
+  return p.side === "buy" ? usd(p.amount_usd ?? p.draft.amount_usd) : `${p.quantity ?? p.draft.quantity ?? "—"}주`;
+}
+
+export default function ApprovalRoom(ctx: Ctx & { now: Date }) {
+  const { data, now } = ctx;
+  const [open, setOpen] = useState<{ id: string; fresh?: Draft }>();
+  const list = withLocal(data.proposals).sort(byUrgency(now));
+  const close = () => setOpen(undefined);
+  const write = (side: Side) => setOpen({ id: crypto.randomUUID(), fresh: emptyDraft(side) });
+
+  const p = open && list.find((x) => x.id === open.id);
+  if (open && (open.fresh || p?.status === "draft")) {
+    const initial = open.fresh ?? localDrafts()[open.id] ?? { ...emptyDraft(p!.side), ...p!.draft, memo: { ...emptyDraft(p!.side).memo, ...p!.draft.memo } };
+    if (initial.memo.exit_conditions && !initial.memo.exit_conditions.length) initial.memo.exit_conditions = [{ id: "c1", text: "" }];
+    return <Editor key={open.id} {...ctx} id={open.id} initial={initial} onClose={close} />;
+  }
+  if (p) return <ProposalView key={p.id} {...ctx} p={p} onClose={close} onEdit={() => setOpen({ id: p.id })} />;
+
+  return (
+    <Win title="🖋️ 결재실">
+      <div className="section-heading"><h2>결재함</h2></div>
+      <div className="btn-row">
+        <button className="btn btn-primary" onClick={() => write("buy")}>매수 결재서 쓰기</button>
+        <button className="btn btn-ghost" disabled={!data.status.positions.length} onClick={() => write("sell")}>매도 결재서 쓰기</button>
+      </div>
+      {list.length ? (
+        <ul className="card-list" aria-label="결재 목록">
+          {list.map((x) => {
+            const state = displayState(x, now);
+            return (
+              <li key={x.id}>
+                <button onClick={() => setOpen({ id: x.id })}>
+                  <span className={`mini-badge ${state === "승인 가능" ? "yellow" : state === "승인됨" ? "mint" : state === "숙성 중" ? "lav" : ""}`}>{state}</span>
+                  <b>{x.ticker ?? (x.draft.ticker || "종목 미정")} {x.side === "buy" ? "매수" : "매도"}</b>
+                  <small>{detail(x, now)}</small>
+                </button>
+              </li>
+            );
+          })}
+        </ul>
+      ) : <p className="lead">대기 중인 결재가 없습니다. 아무것도 사지 않는 달이 정상입니다.</p>}
+    </Win>
+  );
+}

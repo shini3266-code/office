@@ -3,6 +3,8 @@ import App from "./App";
 import type { Api } from "./data/api";
 import { errorMessage } from "./data/errors";
 import { useCompany } from "./data/useCompany";
+import ApprovalRoom from "./pages/approvals/ApprovalRoom";
+import { displayState } from "./pages/approvals/state";
 import Founding from "./pages/Founding";
 import Login from "./pages/Login";
 import Rulebook from "./pages/Rulebook";
@@ -52,18 +54,20 @@ export default function Shell({ api }: { api: Api }) {
     return <main className="page-shell"><Founding key={String(data === null)} api={api} founded={data !== null} onDone={async () => { location.hash = "#office"; await refresh(); }} /></main>;
 
   const ctx = { api, data, refresh, toast };
+  const ready = data.proposals.filter((p) => displayState(p, now) === "승인 가능").length;
   return (
     <main className="page-shell with-tabs">
       <div className="wrap">
         <nav className="tab-bar" aria-label="화면 이동">
           <b className="company-name">{data.company.name}</b>
           {TABS.map(([id, icon, label]) => (
-            <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}</a>
+            <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}{id === "approvals" && ready ? <i aria-label={`승인 가능 ${ready}건`}>{ready}</i> : null}</a>
           ))}
           <button className="link-btn" onClick={() => void api.signOut().then(() => setSignedIn(false), (e) => toast(errorMessage(e)))}>퇴근</button>
         </nav>
         <ErrorNote text={error} />
         {tab === "office" ? <App /> : null}
+        {tab === "approvals" ? <ApprovalRoom {...ctx} now={now} /> : null}
         {tab === "rules" ? <Rulebook {...ctx} now={now} /> : null}
       </div>
       <div className={`toast ${toastText ? "show" : ""}`} role="status">{toastText}</div>

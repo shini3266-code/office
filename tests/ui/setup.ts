@@ -3,7 +3,7 @@ import { afterEach, vi } from "vitest";
 import type { Api } from "../../src/data/api";
 import type { CompanyData, Position, Proposal, Trade } from "../../src/data/types";
 
-afterEach(() => { cleanup(); localStorage.clear(); location.hash = ""; });
+afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); location.hash = ""; });
 
 /** 필요한 함수만 갈아 끼우는 가짜 서버. 나머지를 부르면 테스트가 실패한다. */
 export function stubApi(over: Partial<Api> = {}): Api {
