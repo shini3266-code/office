@@ -11,7 +11,7 @@ const DECOR_ART: Record<Decor, { x: number; y: number; rows: string[] }> = {
   tree: { x: 5, y: 1, rows: ["...ggg...", "..ggggg..", ".ggpgggg.", "ggggggpgg", "gdggggdgg", ".gdgpgdg.", "...bbb...", "...bbb...", "..kbbbk.."] },
   bench: { x: 9, y: 2, rows: ["bbbbbbbbbbb", ".k.......k.", "bbbbbbbbbbb", "bbbbbbbbbbb", ".k.......k.", ".k.......k."] },
   pond: { x: 1, y: 8, rows: ["...sssssss...", ".ssuuuuuuuss.", "suuuwwuuuuuus", "suuuuuuugguus", "suuuuuuuguuus", ".ssuuuuuuuss.", "...sssssss..."] },
-  light: { x: 1, y: 0, rows: ["k.....k.....k.....k.....k.....k.....k.....k", ".kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.", "...y.....y.....y.....y.....y.....y.....y..."] },
+  light: { x: 1.4, y: 3.2, rows: ["k.....k.....k.....k.....k.....k.....k.....k", ".kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.kk.", "...y.....y.....y.....y.....y.....y.....y..."] },
 };
 const CAT_ROWS = ["a...a.....", "aa.aa....b", "akakab...b", "aapaab..ab", ".aaaaaaaab", ".aabaabaa.", ".aaaaaaaa.", ".a.a..a.a."];
 const CAT_COLORS: Record<Exclude<Cat, "none">, [string, string]> = { cheese: ["#f6b04c", "#d9822b"], black: ["#4b4453", "#2f2a35"], calico: ["#fff6ea", "#e08a3c"] };

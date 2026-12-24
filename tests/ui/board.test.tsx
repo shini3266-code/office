@@ -64,6 +64,7 @@ test("승진했으면 아직 열지 않은 방만 고를 수 있고, 나갔다 �
   const picker = region("새 방 고르기");
   expect(picker.getAllByRole("button").map((b) => b.textContent)).toEqual([
     expect.stringContaining("기록 보관실"), expect.stringContaining("교육실"), expect.stringContaining("서한실"), expect.stringContaining("옥상 정원")]);
+  expect(screen.queryByRole("region", { name: "아직 열지 않은 방" })).toBeNull(); // 같은 목록을 두 번 보여주지 않는다
   await user.click(picker.getByRole("button", { name: /교육실/ }));
   await waitFor(() => expect(openRoom).toHaveBeenCalledWith(9, "strategy2"));
 });

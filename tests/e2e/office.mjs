@@ -1,4 +1,4 @@
-// 실제 브라우저로 창업부터 매매 기록까지 확인한다. 실행: npm run e2e (npm test와 동시에 돌리지 않는다)
+// 실제 브라우저로 창업부터 매매 기록, 월 결산과 승진까지 확인한다. 실행: npm run e2e (npm test와 동시에 돌리지 않는다)
 // SHOTS=폴더 를 주면 화면 사진을 남긴다.
 import assert from "node:assert/strict";
 import { execFileSync } from "node:child_process";
@@ -40,20 +40,23 @@ try {
     await fill(page, "비밀번호", ACCOUNT.password);
     await click(page, "출근하기");
   };
+  const checkLayout = async (page, kind, tab) => {
+    const layout = await page.evaluate(() => ({
+      over: document.documentElement.scrollWidth - innerWidth,
+      small: [...document.querySelectorAll("button, a, select, textarea, summary, input:not([type=checkbox])")]
+        .filter((e) => !e.closest("footer") && e.getClientRects().length && e.getBoundingClientRect().height < 43.5)
+        .map((e) => `${e.textContent || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px`),
+    }));
+    assert.ok(layout.over <= 0, `${kind} ${tab}: 가로로 ${layout.over}px 넘침`);
+    if (kind === "phone") assert.deepEqual(layout.small, [], `${tab}: 누르기에 작은 칸`);
+    await shot(page, `${kind}-${tab}`);
+  };
   const checkTabs = async (page, kind) => {
     for (const tab of TABS) {
       await page.locator(`.tab-bar a[href="#${tab}"]`).click();
       await page.locator(`.tab-bar a[href="#${tab}"][aria-current="page"]`).waitFor();
       await page.waitForTimeout(tab === "office" ? 1500 : 150);
-      const layout = await page.evaluate(() => ({
-        over: document.documentElement.scrollWidth - innerWidth,
-        small: [...document.querySelectorAll("button, a, select, textarea, summary, input:not([type=checkbox])")]
-          .filter((e) => !e.closest("footer") && e.getClientRects().length && e.getBoundingClientRect().height < 43.5)
-          .map((e) => `${e.textContent || e.tagName} ${Math.round(e.getBoundingClientRect().height)}px`),
-      }));
-      assert.ok(layout.over <= 0, `${kind} ${tab}: 가로로 ${layout.over}px 넘침`);
-      if (kind === "phone") assert.deepEqual(layout.small, [], `${tab}: 누르기에 작은 칸`);
-      await shot(page, `${kind}-${tab}`);
+      await checkLayout(page, kind, tab);
     }
   };
 
@@ -132,6 +135,89 @@ try {
   assert.deepEqual(backup.tables.trades.map((t) => [t.ticker, t.quantity, t.accident_codes]), [["MSFT", "2", []], ["AAPL", "4", []], ["NVDA", "1", ["no_approval"]]]);
 
   await checkTabs(phone, "phone");
+
+  // ── 한 달 뒤, 휴대폰: 목표, 월 결산, 첫 승진, 새 방 ──
+  await phone.locator('.tab-bar a[href="#trades"]').click();
+  await phone.getByLabel("연결할 결재서").selectOption("none");
+  await phone.getByLabel("매매 종류").selectOption("sell");
+  await fill(phone, "티커", "MSFT");
+  await fill(phone, "수량", "1");
+  await fill(phone, "체결 단가 (달러)", "400");
+  await fill(phone, "사유 한 줄", "불안해서 팔았다.");
+  await click(phone, "매매 저장");
+  await see(phone, "기록해 주셔서 다행입니다");
+  await emulator.admin.query("update public.companies set founded_at = founded_at - interval '1 month'");
+  await phone.reload();
+  await phone.locator('.tab-bar a[href="#office"]').click();
+  await phone.getByRole("link", { name: /월 결산하기/ }).click();
+  await fill(phone, "사무실 목표 (달러)", "10,900");
+  await click(phone, "목표 저장");
+  await see(phone, "건물 목표를 저장했습니다");
+  await phone.locator('.tab-bar a[href="#capital"]').click();
+  await fill(phone, "MSFT 현재가 (달러)", "590"); // 순자산이 목표를 넘는다. 건물은 결산 때만 커진다
+  await click(phone, "현재가 저장");
+  await see(phone, "$10,990.00");
+  await phone.locator('.tab-bar a[href="#office"]').click();
+  await see(phone, "목표에 닿았습니다. 월 결산을 마칠 때 확정됩니다.");
+  await phone.getByRole("link", { name: /월 결산하기/ }).click();
+  await fill(phone, "증권사 현금 (달러)", "9,821");
+  for (const [ticker, quantity] of [["MSFT", "1"], ["AAPL", "4"], ["NVDA", "1"]]) await fill(phone, `${ticker} 수량`, quantity);
+  await see(phone, /현금: 앱 \$9,820\.00, 증권사 \$9,821/);
+  await see(phone, "지금 마치면 40점입니다.");
+  await checkLayout(phone, "phone", "closing");
+  await fill(phone, "증권사 현금 (달러)", "9,820");
+  await fill(phone, "한 달을 한 줄로 적으면", "급하게 움직인 날이 두 번 있었다.");
+  await phone.reload(); // 쓰던 결산은 새로고침해도 남는다
+  assert.equal(await phone.getByLabel("한 달을 한 줄로 적으면").inputValue(), "급하게 움직인 날이 두 번 있었다.");
+  assert.equal(await phone.getByLabel("다른 이유").count(), 0);
+  await phone.getByLabel("산 근거가 맞았나요?").selectOption("partly");
+  await phone.getByLabel("매도 조건을 지켰나요?").selectOption("no");
+  await phone.getByLabel("가장 큰 교훈").selectOption("reacted_to_news");
+  await fill(phone, "다음에 바꿀 점", "팔기 전에 매도 조건을 다시 읽는다.");
+  await click(phone, "MSFT 복기 저장");
+  for (const ticker of ["NVDA", "MSFT"]) {
+    await fill(phone, `${ticker} 재발 방지책`, "결재서부터 쓴다.");
+    await click(phone, `${ticker} 재발 방지책 저장`);
+  }
+  await see(phone, "지금 마치면 100점입니다.");
+  await phone.getByRole("button", { name: /월 결산 마치기/ }).click();
+  await see(phone, /월은 100점입니다/);
+  await see(phone, "건물이 사무실로 커졌습니다");
+  await phone.waitForTimeout(1_200);
+  await checkLayout(phone, "phone", "closed");
+  await phone.getByRole("button", { name: /역사관/ }).click();
+  await see(phone, "차분한 투자회사 창업");
+  await checkLayout(phone, "phone", "growth");
+  await phone.reload();
+  await see(phone, "차분한 투자회사 창업"); // 새로고침해도 방과 건물이 남아 있다
+  await see(phone, "사무실로 이사");
+
+  await pc.goto(`${emulator.url}/#office`);
+  await pc.reload();
+  await pc.getByText("임다온").first().waitFor({ state: "attached" }); // 역사관에 직원이 들어왔다
+  await see(pc, /회사가 사무실로 이사했습니다/);
+  await pc.waitForTimeout(3_500);
+  await checkLayout(pc, "pc", "office-grown");
+  await pc.goto(`${emulator.url}/#growth`);
+  await see(pc, "차분한 투자회사 창업");
+  await checkLayout(pc, "pc", "growth");
+
+  // 방을 모두 열고 정원을 꾸민 모습
+  await emulator.admin.query("insert into public.promotions (user_id, source, source_key, room_id, opened_at) select user_id, 'board', 'e2e-' || r, r, now() from public.companies, unnest(array['brand', 'strategy2', 'carousel', 'partner']) r");
+  await pc.reload();
+  await pc.getByLabel("고양이").selectOption("cheese");
+  for (const name of ["나무", "벤치", "전구", "연못"]) await pc.getByLabel(name, { exact: true }).check();
+  await click(pc, "정원 저장");
+  await see(pc, "정원을 꾸몄습니다");
+  await checkLayout(pc, "pc", "rooms");
+  await pc.goto(`${emulator.url}/#office`);
+  await pc.getByRole("img", { name: "고양이" }).waitFor();
+  await pc.waitForTimeout(2_000);
+  await checkLayout(pc, "pc", "office-full");
+  await phone.reload();
+  await see(phone, "정원 저장");
+  await checkLayout(phone, "phone", "rooms");
+  await phone.locator('.tab-bar a[href="#capital"]').click();
   await phone.reload();
   await see(phone, "자본금 현황"); // 다시 열어도 로그인과 기록이 남아 있다
   await click(phone, "퇴근");

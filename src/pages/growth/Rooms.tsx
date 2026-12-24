@@ -87,7 +87,7 @@ function GardenForm({ api, data, refresh, toast }: PageProps) {
 const CONTENT: Record<RoomId, (props: PageProps) => ReactNode> = { brand: Archive, strategy2: Study, reels: History, carousel: Letters, partner: GardenForm };
 
 export default function Rooms(props: PageProps) {
-  const { rooms } = props.data.growth.status;
+  const { rooms, open_promotion_id } = props.data.growth.status;
   const closed = ROOM_IDS.filter((id) => !rooms.includes(id));
   return (
     <>
@@ -96,7 +96,7 @@ export default function Rooms(props: PageProps) {
         const Content = CONTENT[id];
         return <Win key={id} title={`${room.icon} ${room.name}`} label={room.name}><Content {...props} /></Win>;
       })}
-      {closed.length ? (
+      {closed.length && !open_promotion_id ? (
         <Win title="🔒 아직 열지 않은 방" label="아직 열지 않은 방">
           <ul className="brief-list">{closed.map((id) => <li key={id}><b>{roomInfo(id).name}</b>: {roomInfo(id).task}</li>)}</ul>
           <p className="note">승진하면 하나씩 열립니다. 첫 월 결산을 마치면 첫 방을 엽니다.</p>

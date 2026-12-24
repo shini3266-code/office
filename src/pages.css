@@ -82,9 +82,12 @@ details summary { min-height: 44px; padding: 10px 0; font-size: 14px; font-weigh
 .rm-dot.vacant { background: #cbbfc6; }
 
 /* 회사 성장 */
+a.link-btn { display: inline-flex; min-height: 44px; align-items: center; }
 .growth-card { margin-bottom: 16px; }
 .stack > .growth-card { margin-bottom: 0; }
-.growth-card .win-body { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 18px; align-items: end; }
+.growth-card .win-body { display: grid; grid-template-columns: 104px minmax(0, 1fr); gap: 18px; align-items: center; }
+.growth-title { display: flex; align-items: center; margin-bottom: 0; }
+.stamp-moved { margin: 6px 0 0; text-align: center; font-weight: 700; }
 .building { width: 100%; height: auto; }
 .growth-info { min-width: 0; }
 .growth-head { display: flex; flex-wrap: wrap; gap: 8px; align-items: center; font-size: 18px; font-weight: 900; }

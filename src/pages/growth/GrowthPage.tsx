@@ -41,7 +41,7 @@ function Result({ result, moved }: { result: ClosingResult; moved: boolean }) {
         {stamps.map(([label, points]) => <li key={label} className={points ? "on" : ""}><span>{label}</span><b>{points}점</b></li>)}
       </ul>
       <p className="stamp-total">{name}은 {closingPoints(result)}점입니다</p>
-      {moved ? <p className="lead">건물이 {TO_BUILDING[result.building]} 커졌습니다</p> : null}
+      {moved ? <p className="stamp-moved">🏢 건물이 {TO_BUILDING[result.building]} 커졌습니다</p> : null}
     </Win>
   );
 }
@@ -52,7 +52,7 @@ export default function GrowthPage(props: PageProps) {
   const [done, setDone] = useState<{ result: ClosingResult; moved: boolean }>();
   return (
     <div className="stack narrow">
-      <div className="section-heading"><h2 className="page-title">회사 성장</h2><a className="btn btn-ghost" href="#office">← 오피스</a></div>
+      <div className="section-heading growth-title"><h2 className="page-title">회사 성장</h2><a className="btn btn-ghost" href="#office">← 오피스</a></div>
       <GrowthCard data={data} now={now} full />
       {done ? <Result {...done} /> : null}
       {s.open_promotion_id ? <RoomPicker {...props} promotionId={s.open_promotion_id} /> : null}

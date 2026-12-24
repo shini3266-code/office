@@ -117,7 +117,7 @@ export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string
     <Win title={`🗓️ ${name} 결산`}>
       <p className="lead">증권사 화면과 기록을 맞추고 지난 결정을 돌아봅니다. 아무것도 사지 않은 달도 똑같이 100점입니다.</p>
       {stale.length ? (
-        <div className="note warn">{stale.join(", ")} 현재가가 오래됐습니다. 새 가격을 입력하고 돌아와 주세요. <a href="#capital">현재가 입력하러 가기</a></div>
+        <div className="note warn">{stale.join(", ")} 현재가가 오래됐습니다. 새 가격을 입력하고 돌아와 주세요. <a className="link-btn" href="#capital">현재가 입력하러 가기</a></div>
       ) : null}
 
       <h3 className="form-title">1. 증권사 잔고 옮겨 적기</h3>
@@ -138,7 +138,8 @@ export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string
       {diffs.length || serverDiff ? (
         <div className="row-card">
           <div className="note warn">앱의 기록과 다릅니다.<ul>{diffs.map((d) => <li key={d}>{d}</li>)}</ul></div>
-          <p className="note">빠뜨린 기록이 있으면 <a href="#trades">매매 기록</a>이나 <a href="#capital">자본금</a>에서 먼저 적어 주세요. 여기 쓴 내용은 남아 있습니다.</p>
+          <p className="note">빠뜨린 기록이 있으면 먼저 적어 주세요. 여기 쓴 내용은 남아 있습니다.</p>
+          <div className="btn-row"><a className="link-btn" href="#trades">매매 기록하러 가기</a><a className="link-btn" href="#capital">입출금 기록하러 가기</a></div>
           <TextArea label="다른 이유" value={f.reason} onValue={(reason) => update({ reason })} />
         </div>
       ) : null}

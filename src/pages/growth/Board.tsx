@@ -90,7 +90,7 @@ export default function Board({ api, data, refresh, toast, now }: PageProps) {
           })}>{quarterName(quarter)} 이사회 열기</button>
         </>
       ) : null}
-      {isRuleWindow(now) ? <p className="note">지금은 사규를 고칠 수 있는 기간입니다. <a href="#rules">사규 고치러 가기</a></p> : null}
+      {isRuleWindow(now) ? <p className="note">지금은 사규를 고칠 수 있는 기간입니다. <a className="link-btn" href="#rules">사규 고치러 가기</a></p> : null}
       {boards.length ? <Report data={data} now={now} board={boards[0]} /> : null}
       {boards.length > 1 ? <details><summary>지난 이사회 {boards.length - 1}번</summary>{boards.slice(1).map((b) => <Report key={b.id} data={data} now={now} board={b} />)}</details> : null}
     </Win>

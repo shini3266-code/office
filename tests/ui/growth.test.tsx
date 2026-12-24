@@ -134,7 +134,7 @@ test("결산을 마치면 점수 도장 세 개를 보여주고, 건물이 커�
   const stamps = await screen.findByRole("list", { name: "12월 결산 점수" });
   expect(within(stamps).getAllByRole("listitem").map((li) => li.textContent)).toEqual(["결산40점", "복기30점", "사고 처리0점"]);
   expect(screen.getByText("12월은 70점입니다")).toBeTruthy();
-  expect(screen.getByText("건물이 사무실로 커졌습니다")).toBeTruthy();
+  expect(screen.getByText(/건물이 사무실로 커졌습니다/)).toBeTruthy();
 });
 
 test("화면을 다시 열어도 쓰던 결산이 남아 있고, 마치면 지워진다", async () => {
