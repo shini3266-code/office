@@ -5,8 +5,8 @@ import { expect, test, vi } from "vitest";
 import type { Api } from "../../src/data/api";
 import type { BuyMemo, CompanyData } from "../../src/data/types";
 import ApprovalRoom from "../../src/pages/approvals/ApprovalRoom";
-import ReviewerDesk from "../../src/pages/ReviewerDesk";
-import { aiReview, companyData, proposal, reviewerData, stubApi } from "./setup";
+import StaffDesk from "../../src/pages/StaffDesk";
+import { aiReview, companyData, proposal, researchData, reviewerData, stubApi } from "./setup";
 
 const READY = new Date("2026-12-25T00:00:00Z");
 const open = async (data: Partial<CompanyData>, api: Partial<Api> = {}, now = READY) => {
@@ -45,7 +45,7 @@ test("반론이 없으면 이유를 말한다", async () => {
   for (const [status, text] of [
     [{}, "반대 심사역이 매일 저녁 8시 38분쯤 읽습니다."],
     [{ used: 10 }, "이번 달 심사 10건을 모두 썼습니다."],
-    [{ has_pass: false, used: 10 }, "AI 심사역이 아직 출근하지 않았습니다."],
+    [{ has_pass: false, used: 10 }, "AI 직원이 아직 출근하지 않았습니다."],
   ] as const) {
     await open({ reviewer: reviewerData(status) });
     expect(box().textContent).toContain(text);
@@ -92,20 +92,37 @@ test("다른 결재서의 반론은 섞이지 않는다", async () => {
   expect(box().textContent).not.toContain("이유 2와 3이 같은 말이다");
 });
 
-// AI 심사역 칸 ---------------------------------------------------------------
+// AI 직원 칸 ---------------------------------------------------------------
 
 const TOKEN = "f".repeat(64);
-const desk = (status: Parameters<typeof reviewerData>[0], api: Partial<Api> = {}, now = READY) => {
+const desk = (status: Parameters<typeof reviewerData>[0], api: Partial<Api> = {}, now = READY, analyst: Parameters<typeof researchData>[1] = {}) => {
   const refresh = vi.fn(async () => {});
   const toast = vi.fn();
   return { refresh, toast, user: userEvent.setup(),
-    ...render(<ReviewerDesk api={stubApi(api)} data={companyData({ reviewer: reviewerData(status) })} refresh={refresh} toast={toast} now={now} />) };
+    ...render(<StaffDesk api={stubApi(api)} data={companyData({ reviewer: reviewerData(status), research: researchData([], analyst) })} refresh={refresh} toast={toast} now={now} />) };
 };
 
-test("이번 달 건수와 마지막 방문을 보여준다", () => {
-  desk({ used: 3 });
-  expect(document.body.textContent).toContain("3 / 10건");
-  expect(document.body.textContent).toContain("12월 24일 20:40");
+test("두 사람의 이번 달 건수와 마지막 방문을 따로 보여준다", () => {
+  desk({ used: 3 }, {}, READY, { used: 4 });
+  expect(screen.getByText("🧐 AI 직원")).toBeTruthy();
+  const of = (name: string) => screen.getByRole("group", { name }).textContent;
+  expect(of("윤규아 반대 심사역")).toContain("3 / 10건");
+  expect(of("윤규아 반대 심사역")).toContain("12월 24일 20:40");
+  expect(of("김서연 애널리스트")).toContain("4 / 10건");
+  expect(of("김서연 애널리스트")).toContain("12월 24일 19:39");
+});
+
+test("한 사람만 오래 안 왔으면 그 사람만 알린다", () => {
+  const warned = () => screen.queryAllByText(/3일 넘게 다녀가지 않았습니다/).map((e) => e.textContent!.split(/[이가] 3일/)[0]);
+  const old = { last_seen_at: "2026-12-21T00:00:00Z" };
+  desk({}, {}, READY, old);
+  expect(warned()).toEqual(["김서연 애널리스트"]);
+  cleanup();
+  desk(old);
+  expect(warned()).toEqual(["윤규아 반대 심사역"]);
+  cleanup();
+  desk({ issued_at: "2026-12-21T00:00:00Z" }, {}, READY, { last_seen_at: null });
+  expect(warned()).toEqual(["김서연 애널리스트"]);
 });
 
 test("출입증은 만든 직후에만 보이고 화면을 다시 열면 없다", async () => {
@@ -136,9 +153,12 @@ test("다시 만들기와 없애기는 한 번 더 확인한다", async () => {
   const revokeReviewerPass = vi.fn(async () => {});
   const { user } = desk({}, { issueReviewerPass, revokeReviewerPass });
   await user.click(screen.getByRole("button", { name: "출입증 다시 만들기" }));
+  expect(document.body.textContent).toContain("두 사람 모두");
   expect(issueReviewerPass).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "그대로 두기" }));
+  expect(document.body.textContent).not.toContain("두 사람 모두");
   await user.click(screen.getByRole("button", { name: "출입증 없애기" }));
+  expect(document.body.textContent).toContain("두 사람 모두");
   expect(revokeReviewerPass).not.toHaveBeenCalled();
   await user.click(screen.getByRole("button", { name: "정말 없애기" }));
   expect(revokeReviewerPass).toHaveBeenCalledOnce();
@@ -151,7 +171,7 @@ test("다시 만들기와 없애기는 한 번 더 확인한다", async () => {
 test("72시간이 넘게 다녀가지 않으면 알리고 72시간이면 알리지 않는다", () => {
   const warn = () => screen.queryByText(/3일 넘게 다녀가지 않았습니다/);
   const seen = { last_seen_at: "2026-12-22T00:00:00Z" };
-  desk(seen, {}, new Date("2026-12-25T00:00:00Z"));
+  desk(seen, {}, new Date("2026-12-25T00:00:00Z"), seen);
   expect(warn()).toBeNull();
   cleanup();
   desk(seen, {}, new Date("2026-12-25T00:00:01Z"));
@@ -160,15 +180,18 @@ test("72시간이 넘게 다녀가지 않으면 알리고 72시간이면 알리�
   desk({ issued_at: "2026-12-22T00:00:00Z", last_seen_at: null }, {}, new Date("2026-12-25T00:00:01Z"));
   expect(warn()).toBeTruthy();
   cleanup();
-  desk({ has_pass: false, issued_at: null, last_seen_at: null });
+  desk({ has_pass: false, issued_at: null, last_seen_at: null }, {}, READY, { last_seen_at: null });
   expect(warn()).toBeNull();
 });
 
 test("한 번도 다녀가지 않은 출입증은 다시 볼 수 없다고 알린다", () => {
   const lost = () => screen.queryByText(/출입증은 다시 볼 수 없습니다/);
-  desk({ issued_at: "2026-12-24T23:00:00Z", last_seen_at: null });
+  desk({ issued_at: "2026-12-24T23:00:00Z", last_seen_at: null }, {}, READY, { last_seen_at: null });
   expect(lost()).toBeTruthy();
   expect(screen.getByText("첫 출근 전")).toBeTruthy();
+  cleanup();
+  desk({ issued_at: "2026-12-24T23:00:00Z", last_seen_at: null }); // 한 사람이 다녀갔으면 등록은 된 것이다
+  expect(lost()).toBeNull();
   cleanup();
   desk({});
   expect(lost()).toBeNull();

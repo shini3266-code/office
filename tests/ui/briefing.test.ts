@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { UNLOCKABLE } from "../../company.config";
 import { answer, briefing, celebrations, deptReport, isOpen, meetingLines, officeEvents, roomLights } from "../../src/office/briefing";
 import type { CompanyData, GrowthStatus, RoomId } from "../../src/data/types";
-import { aiReview, closing, companyData, growthData, growthStatus, position, promotion, proposal, reviewerData, tradeRow } from "./setup";
+import { aiReview, closing, companyData, growthData, growthStatus, position, promotion, proposal, reportedRequest, researchData, reviewerData, tradeRow, waitingRequest } from "./setup";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
 const status = (over = {}) => ({ ...companyData().status, ...over });
@@ -165,4 +165,22 @@ test("반대 심사역은 남긴 반론 수만 말하고 하루 지난 반론은
   const old = companyData({ proposals: [proposal({ submitted_at: "2026-12-24T11:50:00Z" })], reviewer: reviewerData({}, [aiReview()]) });
   expect(told("2026-12-24T12:00:00Z", old)).toEqual([]);
   expect(deptReport("qa", old, at("2026-12-24T12:00:00Z"))).toBe("반론을 기다리는 매수 결재서가 1건 있습니다.");
+});
+
+test("애널리스트는 자료가 왔다는 것과 기다리는 건수만 말한다", () => {
+  const at = (iso: string) => new Date(iso);
+  const data = companyData({ research: researchData([waitingRequest({ ticker: "MSFT" }), waitingRequest({ id: "x", ticker: "GONE", canceled_at: "2026-12-24T01:00:00Z" }), reportedRequest()]) });
+  expect(deptReport("research", data, at("2026-12-25T10:45:00Z"))).toBe("COST 자료를 올렸습니다. 조사를 기다리는 종목이 1건 있습니다.");
+  expect(deptReport("research", data, at("2026-12-25T10:45:01Z"))).toBe("조사를 기다리는 종목이 1건 있습니다.");
+  const told = (iso: string) => officeEvents(data, at(iso)).filter((e) => e.deptId === "research");
+  expect(told("2026-12-25T10:45:00Z")).toEqual([{ key: `research:${reportedRequest().id}`, deptId: "research", text: "COST 조사 자료를 올렸습니다. 결재실에서 읽어 주세요." }]);
+  expect(told("2026-12-25T10:45:01Z")).toEqual([]);
+  const writing = { ...data, proposals: [proposal({ status: "draft" })] };
+  expect(deptReport("research", writing, at("2026-12-26T00:00:00Z"))).toBe("작성 중인 매수 결재서 1건 가운데 0건은 사는 이유가 덜 채워졌습니다. 조사를 기다리는 종목이 1건 있습니다.");
+  expect(deptReport("research", companyData(), NOW)).toBe("작성 중인 매수 결재서가 없습니다.");
+});
+
+test("조사를 물으면 애널리스트가 답하고, 모르는 말에는 조사를 맡길 곳을 알려 준다", () => {
+  expect(answer("조사 자료 왔어?", companyData(), NOW).deptId).toBe("research");
+  expect(answer("오늘 날씨", companyData(), NOW).text).toContain("종목을 추천하지는 않아요. 조사는 결재실의 ‘조사 의뢰’에 맡겨 주세요.");
 });

@@ -33,7 +33,7 @@ export default function AiReview({ data, proposalId, submittedAt }: { data: Comp
       <h3>🧐 반대 심사역의 반론 {current ? <small>AI · {seoulTime(current.created_at)}</small> : null}</h3>
       {current ? <Points points={current.points} />
         : !waiting ? <p>이번 제출에 남긴 반론은 없습니다.</p>
-        : !status.has_pass ? <p>AI 심사역이 아직 출근하지 않았습니다. <a className="link-btn" href="#rules">AI 심사역 등록하기</a></p>
+        : !status.has_pass ? <p>AI 직원이 아직 출근하지 않았습니다. <a className="link-btn" href="#rules">AI 직원 등록하기</a></p>
         : status.used >= status.month_limit ? <p>이번 달 심사 {status.month_limit}건을 모두 썼습니다.</p>
         : <p>반대 심사역이 매일 저녁 8시 38분쯤 읽습니다. 반론이 없어도 승인할 수 있습니다.</p>}
       {past.length ? (

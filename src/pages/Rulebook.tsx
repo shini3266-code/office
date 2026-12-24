@@ -4,7 +4,7 @@ import { isRuleWindow, nextRuleWindow, seoulDay } from "../data/time";
 import type { RuleSet } from "../data/types";
 import type { Ctx } from "../data/useCompany";
 import { ErrorNote, useAction, Win } from "../ui";
-import ReviewerDesk from "./ReviewerDesk";
+import StaffDesk from "./StaffDesk";
 import RuleFields, { RULE_KEYS, RULE_LABELS, type RuleDraft } from "./RuleFields";
 
 const FIXED = [
@@ -60,7 +60,7 @@ export default function Rulebook(props: Ctx & { now: Date }) {
           </>
         ) : null}
       </Win>
-      <ReviewerDesk {...props} />
+      <StaffDesk {...props} />
     </div>
   );
 }

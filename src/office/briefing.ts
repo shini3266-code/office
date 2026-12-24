@@ -7,6 +7,7 @@ import { seoulDay } from "../data/time";
 import type { AiReviewRow, CompanyData, Proposal, RoomId } from "../data/types";
 import type { OfficeEvent } from "../game/sim";
 import { MEETING_SEATS } from "../game/world";
+import { reported, waiting as researchQueue } from "../pages/approvals/research";
 import { displayState, missingFields, type DisplayState } from "../pages/approvals/state";
 
 export type Light = "할 일" | "평온" | "공실";
@@ -23,6 +24,9 @@ const noMemo = (data: CompanyData) => data.status.positions.filter((p) => !data.
 const rebuttals = (data: CompanyData) => data.reviewer.reviews.filter((r) =>
   data.proposals.some((p) => p.id === r.proposal_id && p.status === "submitted" && p.submitted_at === r.submitted_at));
 const rebutted = (r: AiReviewRow) => `${r.snapshot.ticker} 결재서에 반론 ${r.points.length}개를 남겼습니다.`;
+
+/** 하루 안에 온 조사 자료. 내용은 말하지 않는다. */
+const freshReports = (data: CompanyData, now: Date) => reported(data).filter((r) => now.getTime() - Date.parse(r.reported_at) <= DAY);
 
 /** 승진해서 연 방만 직원이 있다. 나머지 방은 처음부터 열려 있다. */
 export const isOpen = (deptId: string, data: CompanyData) => !UNLOCKABLE.includes(deptId) || data.growth.status.rooms.includes(deptId as RoomId);
@@ -58,6 +62,7 @@ export function officeEvents(data: CompanyData, now: Date): OfficeEvent[] {
   }
   for (const r of rebuttals(data))
     if (now.getTime() - Date.parse(r.created_at) <= DAY) events.push({ key: `review:${r.id}`, deptId: "qa", text: `${rebutted(r)} 승인하기 전에 읽어 주세요.` });
+  for (const r of freshReports(data, now)) events.push({ key: `research:${r.id}`, deptId: "research", text: `${r.ticker} 조사 자료를 올렸습니다. 결재실에서 읽어 주세요.` });
   return events;
 }
 
@@ -85,8 +90,13 @@ export function deptReport(deptId: string, data: CompanyData, now: Date): string
   const drafts = data.proposals.filter((p) => p.status === "draft" && p.side === "buy");
   const lacking = (field: string) => drafts.filter((p) => missingFields(p.draft).includes(field)).length;
   switch (deptId) {
-    case "research":
-      return drafts.length ? `작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("reasons")}건은 사는 이유가 덜 채워졌습니다.` : "작성 중인 매수 결재서가 없습니다.";
+    case "research": {
+      const lines = freshReports(data, now).map((r) => `${r.ticker} 자료를 올렸습니다.`);
+      const queue = researchQueue(data).length;
+      if (queue) lines.push(`조사를 기다리는 종목이 ${queue}건 있습니다.`);
+      if (drafts.length) lines.unshift(`작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("reasons")}건은 사는 이유가 덜 채워졌습니다.`);
+      return lines.join(" ") || "작성 중인 매수 결재서가 없습니다.";
+    }
     case "qa": {
       const lines = rebuttals(data).map(rebutted);
       const waiting = data.proposals.filter((p) => p.side === "buy" && p.status === "submitted").length - lines.length;
@@ -151,6 +161,7 @@ const TOPICS: [RegExp, string][] = [
   [/사규|규칙|원칙|한도|리스크|비중/, "ops"],
   [/현금|돈|자본|자산|잔고|재무/, "finance"],
   [/반대|반론|망할/, "qa"],
+  [/조사|자료/, "research"],
   [/현황|상황|브리핑|보고|할 일|비서/, "secretary"],
 ];
 
@@ -164,7 +175,7 @@ export function answer(question: string, data: CompanyData, now: Date): { deptId
   if (deptId) return { deptId, text: deptReport(deptId, data, now) };
   return {
     deptId: "secretary",
-    text: "저희는 기록에 있는 것만 답합니다. 종목을 추천하거나 조사하지는 않아요.\n“현황”, “승인 대기”, “현금”, “사규”, “사고 기록”, “AAPL 비중”, “회의 소집”처럼 물어봐 주세요.",
+    text: "저희는 기록에 있는 것만 답합니다. 종목을 추천하지는 않아요. 조사는 결재실의 ‘조사 의뢰’에 맡겨 주세요.\n“현황”, “승인 대기”, “현금”, “사규”, “사고 기록”, “AAPL 비중”, “회의 소집”처럼 물어봐 주세요.",
   };
 }
 
