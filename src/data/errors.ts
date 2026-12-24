@@ -25,13 +25,15 @@ const MESSAGES: Record<string, string | ((d: Detail) => string)> = {
   closing_window: "지금은 이 달을 결산할 수 없습니다. 지난달만 이번 달 말일까지 결산할 수 있습니다.",
   board_not_ready: "아직 이사회를 열 수 없습니다. 분기 마지막 달을 결산하면 다음 분기 말까지 열 수 있습니다.",
   room_locked: "아직 열지 않은 방입니다. 승진하면 방을 열 수 있습니다.",
+  invalid_pass: "출입증이 맞지 않습니다. 사규 화면에서 다시 만들어 주세요.",
+  review_limit: "이번 심사 한도를 모두 썼습니다.",
   has_later_records: "뒤에 이어진 기록이 있어 처리할 수 없습니다. 나중 기록부터 취소해 주세요.",
 };
 
 const FIELDS: Record<string, string> = {
   office: "사무실 목표", floor: "한 층 목표", hq: "사옥 목표", trade: "매매", premise: "산 근거", followed_plan: "매도 조건", tag: "교훈 종류",
   lesson: "다음에 바꿀 점", prevention: "재발 방지책", cash: "현금", holdings: "종목별 수량", mismatch_note: "다른 이유", note: "한 줄 기록",
-  room: "방", garden: "정원",
+  room: "방", garden: "정원", points: "반론",
   name: "회사 이름", ticker: "티커", company_name: "회사 이름", quantity: "수량", price: "단가", fee: "수수료", tax: "세금",
   fx_rate: "환율", rate: "환율", usd_amount: "금액", krw_amount: "원화 금액", fee_usd: "환전 수수료", occurred_on: "날짜",
   date: "날짜", trade_date: "체결일", price_date: "현재가 날짜", avg_cost: "평균 단가", ratio: "분할 비율", reason: "이유",

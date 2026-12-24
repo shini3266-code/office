@@ -14,6 +14,8 @@ export type Db = {
   admin: pg.Client;
   /** 로그인한 사용자 연결. 같은 id로 여러 번 부르면 연결이 여러 개 생긴다. */
   as(userId: string): Promise<pg.Client>;
+  /** 로그인하지 않은 연결. PostgREST처럼 요청 헤더를 넘긴다. */
+  guest(headers?: Record<string, string>): Promise<pg.Client>;
   /** 새 사용자 */
   user(): Promise<User>;
   stop(): Promise<void>;
@@ -44,12 +46,18 @@ export async function startDb(): Promise<Db> {
     await c.query("set role authenticated");
     return c;
   };
+  const guest = async (headers: Record<string, string> = {}) => {
+    const c = await connect(name);
+    await c.query("select set_config('request.headers', $1, false)", [JSON.stringify(headers)]);
+    await c.query("set role anon");
+    return c;
+  };
   const user = async () => {
     const id = randomUUID();
     await admin.query("insert into auth.users values ($1)", [id]);
     return { id, db: await as(id) };
   };
-  return { admin, as, user, stop: async () => { await Promise.all(open.map((c) => c.end())); } };
+  return { admin, as, guest, user, stop: async () => { await Promise.all(open.map((c) => c.end())); } };
 }
 
 /** Supabase의 rpc()처럼 이름 붙은 인자로 함수를 부른다. */
