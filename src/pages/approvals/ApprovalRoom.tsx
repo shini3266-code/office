@@ -6,7 +6,8 @@ import type { Ctx } from "../../data/useCompany";
 import { Win } from "../../ui";
 import { dropLocal, keepLocal, localDrafts } from "./drafts";
 import Editor from "./Editor";
-import ProposalView, { Memo } from "./ProposalView";
+import { Memo } from "./Memo";
+import ProposalView from "./ProposalView";
 import { byUrgency, conflicts, displayState, emptyDraft } from "./state";
 
 /** 이 기기에만 있는 글도 목록에 넣는다. */

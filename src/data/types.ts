@@ -98,6 +98,15 @@ export type Promotion = { id: number; source: "first_closing" | "board"; room_id
 export type BoardMeeting = { id: number; quarter: string; points: number; passed: boolean; max_drawdown_pct: string; held_at: string };
 export type Letter = { id: number; quarter: string; body: string; written_at: string; opens_at: string };
 
+export type ReviewField = "reasons" | "why_now" | "why_price" | "why_size" | "bear_cases" | "exit_conditions" | "worst_case" | "overall";
+export type ReviewPoint = { field: ReviewField; claim: string; detail: string; sources: { title: string; url: string; opened: boolean }[] };
+export type AiReviewRow = {
+  id: number; proposal_id: string; submitted_at: string; points: ReviewPoint[]; created_at: string;
+  /** 심사역이 읽은 글 */
+  snapshot: { ticker: string; company_name: string; max_price_usd: string; memo: BuyMemo };
+};
+export type ReviewerStatus = { has_pass: boolean; issued_at: string | null; last_seen_at: string | null; used: number; month_limit: number };
+
 export type CompanyData = {
   company: { name: string; founded_at: string };
   rules: RuleSet[];
@@ -110,5 +119,7 @@ export type CompanyData = {
     status: GrowthStatus; closings: MonthClosing[]; tradeReviews: TradeReview[]; followups: AccidentFollowup[];
     promotions: Promotion[]; boards: BoardMeeting[]; letters: Letter[];
   };
+  /** 반론은 최근 것부터 */
+  reviewer: { status: ReviewerStatus; reviews: AiReviewRow[] };
 };
 export type Backup = { format: 1; exported_at: string; tables: Record<string, unknown[]> };

@@ -135,3 +135,12 @@ a.link-btn { display: inline-flex; min-height: 44px; align-items: center; }
   .office-stats .metric:last-child { grid-column: auto; }
   .world-viewport { height: 46vh; }
 }
+
+/* AI 심사역 */
+.ai-review { margin: 0 0 14px; padding: 14px; border: 2px dashed var(--lav); border-radius: 10px; font-size: 14px; line-height: 1.7; overflow-wrap: anywhere; }
+.ai-review h3 { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; margin: 0 0 8px; font-size: 15px; }
+.ai-review h3 small { margin-left: auto; color: var(--ink-soft); font-size: 12px; font-weight: 400; }
+.ai-review p { margin: 4px 0; }
+.ai-points { display: grid; gap: 12px; margin: 0; padding-left: 22px; }
+.ai-source small, .ai-review .ai-caution { color: var(--ink-soft); font-size: 12px; }
+.ai-past { padding: 10px 0; border-top: 1.5px dashed var(--pink-line); }

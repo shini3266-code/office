@@ -1,28 +1,14 @@
 import { useState } from "react";
 import { usd } from "../../data/format";
 import { remaining, seoulTime } from "../../data/time";
-import type { BuyMemo, CompanyData, Draft, Proposal } from "../../data/types";
+import type { CompanyData, Proposal } from "../../data/types";
 import type { Ctx } from "../../data/useCompany";
 import { ErrorNote, TextArea, useAction, Win } from "../../ui";
+import AiReview from "./AiReview";
+import { Memo } from "./Memo";
 import { displayState } from "./state";
 
 const QUESTION = "직원이 이 근거로 회사 돈을 쓰겠다고 하면 결재해 줄까?";
-
-export function Memo({ draft }: { draft: Draft }) {
-  if (draft.side === "sell") return <dl className="memo"><dt>파는 이유와 근거</dt><dd>{draft.memo.reason}</dd></dl>;
-  const m = draft.memo as BuyMemo;
-  return (
-    <dl className="memo">
-      <dt>사는 이유</dt><dd><ol>{m.reasons.map((r, i) => <li key={i}>{r}</li>)}</ol></dd>
-      <dt>망할 이유와 답변</dt><dd><ol>{m.bear_cases.map((b, i) => <li key={i}><b>{b.risk}</b><br />→ {b.answer}</li>)}</ol></dd>
-      <dt>왜 지금인가</dt><dd>{m.why_now}</dd>
-      <dt>왜 이 가격인가</dt><dd>{m.why_price}</dd>
-      <dt>왜 이 비중인가</dt><dd>{m.why_size}</dd>
-      <dt>틀렸다고 인정할 조건</dt><dd><ul>{m.exit_conditions.map((c) => <li key={c.id}>{c.text}</li>)}</ul></dd>
-      <dt>최악의 경우</dt><dd>{usd(m.worst_loss_usd)} 손실 · {m.worst_impact}</dd>
-    </dl>
-  );
-}
 
 /** 조건 번호는 "<결재서 번호>:c1" 또는 "holding:c1"이다. 다 팔고 나면 현황에서 빠지므로 결재서에서도 찾는다. */
 function exitCondition(data: CompanyData, p: Proposal): string | undefined {
@@ -47,6 +33,7 @@ export default function ProposalView({ api, data, refresh, toast, now, p, onClos
       </div>
       <p className="lead">{p.side === "buy" ? `${usd(p.amount_usd)}까지 · 한 주에 최고 ${usd(p.max_price_usd)}` : `${p.quantity}주 매도`}</p>
       <Memo draft={p.draft} />
+      <AiReview data={data} proposalId={p.id} submittedAt={p.submitted_at} />
       {p.exit_condition_id ? (
         <dl className="memo"><dt>해당한 매도 조건 (미리 정한 것이라 숙성을 건너뜀)</dt><dd>{exitCondition(data, p) ?? "조건 기록을 찾을 수 없습니다"}</dd></dl>
       ) : null}

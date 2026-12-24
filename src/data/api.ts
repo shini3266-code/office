@@ -1,7 +1,7 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
-  AccidentCode, AccidentFollowup, Backup, BoardMeeting, CashFlow, CashFlowInput, ClosingInput, CompanyData, CompanyStatus, Draft, DrawdownReview,
-  Garden, Goals, GrowthStatus, HoldingInput, HoldingMemo, Letter, MonthClosing, Promotion, Proposal, RoomId, RuleInput, RuleSet, Trade, TradeInput,
+  AccidentCode, AccidentFollowup, AiReviewRow, Backup, BoardMeeting, CashFlow, CashFlowInput, ClosingInput, CompanyData, CompanyStatus, Draft, DrawdownReview,
+  Garden, Goals, GrowthStatus, HoldingInput, HoldingMemo, Letter, MonthClosing, Promotion, Proposal, ReviewerStatus, RoomId, RuleInput, RuleSet, Trade, TradeInput,
   TradeReview, TradeReviewInput,
 } from "./types";
 
@@ -25,6 +25,7 @@ export const TABLES = {
   month_closings: { key: "id", columns: "id,user_id,month,points_close,points_review,points_accident,equity::text,cash::text,net_deposits::text,nav::text,building,broker,mismatch_note,note,last_trade_id,closed_at" },
   board_meetings: { key: "id", columns: "id,user_id,quarter,points,passed,max_drawdown_pct::text,held_at" },
   letters: { key: "id", columns: "id,user_id,quarter,body,written_at,opens_at" },
+  ai_reviews: { key: "id", columns: "id,user_id,proposal_id,submitted_at,snapshot,points,created_at" },
 } as const;
 
 const PAGE = 1000;
@@ -72,6 +73,11 @@ export interface Api {
   openRoom(promotionId: number, room: RoomId): Promise<void>;
   writeLetter(body: string): Promise<void>;
   saveGarden(garden: Garden): Promise<void>;
+
+  reviewerStatus(): Promise<ReviewerStatus>;
+  /** 새 출입증. 이때만 볼 수 있고, 예전 것은 바로 막힌다. */
+  issueReviewerPass(): Promise<string>;
+  revokeReviewerPass(): Promise<void>;
 }
 
 export function createSupabaseApi(client: SupabaseClient): Api {
@@ -117,10 +123,11 @@ export function createSupabaseApi(client: SupabaseClient): Api {
       if (!company) return null;
       const [
         rules, status, proposals, trades, cashFlows, reviews, growthStatus, closings, tradeReviews, followups, promotions, boards, letters,
+        reviewerStatus, aiReviews,
       ] = await Promise.all([
         readAll("rule_sets"), this.companyStatus(), readAll("proposals"), readAll("trades"), readAll("cash_flows"), readAll("drawdown_reviews"),
         this.growthStatus(), readAll("month_closings"), readAll("trade_reviews"), readAll("accident_followups"), readAll("promotions"), readAll("board_meetings"),
-        readAll("letters"),
+        readAll("letters"), this.reviewerStatus(), readAll("ai_reviews"),
       ]);
       return {
         company, status,
@@ -138,6 +145,7 @@ export function createSupabaseApi(client: SupabaseClient): Api {
           boards: (boards as BoardMeeting[]).sort((a, b) => b.id - a.id),
           letters: (letters as Letter[]).sort((a, b) => b.id - a.id),
         },
+        reviewer: { status: reviewerStatus, reviews: (aiReviews as AiReviewRow[]).sort((a, b) => b.id - a.id) },
       };
     },
     async exportAll() {
@@ -177,5 +185,9 @@ export function createSupabaseApi(client: SupabaseClient): Api {
     openRoom: (p_promotion_id, p_room) => call("open_room", { p_promotion_id, p_room }),
     writeLetter: (p_body) => call("write_letter", { p_body }),
     saveGarden: (p_garden) => call("save_garden", { p_garden }),
+
+    reviewerStatus: () => call("reviewer_status"),
+    issueReviewerPass: () => call("issue_reviewer_pass"),
+    revokeReviewerPass: () => call("revoke_reviewer_pass"),
   };
 }

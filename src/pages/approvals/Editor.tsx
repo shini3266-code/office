@@ -3,6 +3,7 @@ import { errorMessage } from "../../data/errors";
 import type { Draft } from "../../data/types";
 import type { Ctx } from "../../data/useCompany";
 import { ErrorNote, useAction, Win } from "../../ui";
+import AiReview from "./AiReview";
 import BuyForm from "./BuyForm";
 import { dropLocal, keepLocal } from "./drafts";
 import SellForm from "./SellForm";
@@ -88,6 +89,7 @@ export default function Editor({ api, data, refresh, toast, id, initial, base, o
   const hours = data.rules[0].maturation_hours;
   return (
     <Win title={draft.side === "buy" ? "🖋️ 매수 결재서" : "🖋️ 매도 결재서"}>
+      <AiReview data={data} proposalId={id} submittedAt={null} />
       <form onSubmit={(e) => { e.preventDefault(); submit(); }}>
         {draft.side === "buy"
           ? <BuyForm draft={draft} onChange={change} status={data.status} rules={data.rules[0]} />

@@ -45,6 +45,9 @@ test("API가 부르는 이름과 인자가 DB 함수와 일치하고, 열린 함
   await api.openRoom(1, "brand");
   await api.writeLetter("x");
   await api.saveGarden({ cat: "none", decor: [] });
+  await api.reviewerStatus();
+  await api.issueReviewerPass();
+  await api.revokeReviewerPass();
 
   const { rows } = await db.admin.query(
     `select p.proname as name, coalesce(p.proargnames, '{}') as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -59,6 +62,7 @@ test("읽는 표와 칸이 모두 실제로 있고, 숫자는 문자열로 읽�
   const actual: Record<string, string[]> = {};
   for (const r of rows) (actual[r.t] ??= []).push(r.d === "numeric" ? `${r.c}::text` : r.c);
   const mine = Object.fromEntries(Object.entries(TABLES).map(([t, d]) => [t, d.columns.split(",").sort()]));
+  delete actual.reviewer_passes; // 출입증은 비밀이라 백업하지 않는다
   for (const cols of Object.values(actual)) cols.sort();
   expect(mine).toEqual(actual);
 });

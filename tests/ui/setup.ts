@@ -1,7 +1,7 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import type { Api } from "../../src/data/api";
-import type { CashFlow, CompanyData, GrowthStatus, MonthClosing, Position, Promotion, Proposal, Trade } from "../../src/data/types";
+import type { AiReviewRow, BuyMemo, CashFlow, CompanyData, GrowthStatus, MonthClosing, Position, Promotion, Proposal, Trade } from "../../src/data/types";
 
 afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); sessionStorage.clear(); location.hash = ""; });
 
@@ -26,7 +26,7 @@ export function companyData(over: Partial<CompanyData> = {}): CompanyData {
     status: { cash: "9000.00", available_cash: "9000.00", equity: "10000.00", equity_krw: null, fx_rate: null, fx_date: null,
       nav: "1000.000000", peak: "1000.000000", all_time_peak: "1000.000000", drawdown_pct: "0.00", buy_blocked: false,
       positions: [], exit_conditions: {}, price_entries: [] },
-    proposals: [], trades: [], cashFlows: [], reviews: [], growth: growthData(), ...over,
+    proposals: [], trades: [], cashFlows: [], reviews: [], growth: growthData(), reviewer: reviewerData(), ...over,
   };
 }
 
@@ -65,4 +65,18 @@ export const closing = (over: Partial<MonthClosing> = {}): MonthClosing => ({
 });
 export const promotion = (over: Partial<Promotion> = {}): Promotion => ({
   id: 1, source: "first_closing", room_id: null, earned_at: "2027-01-05T00:00:00Z", opened_at: null, ...over,
+});
+
+export const reviewerData = (status: Partial<CompanyData["reviewer"]["status"]> = {}, reviews: AiReviewRow[] = []): CompanyData["reviewer"] => ({
+  status: { has_pass: true, issued_at: "2026-12-20T00:00:00Z", last_seen_at: "2026-12-24T11:40:00Z", used: 0, month_limit: 10, ...status }, reviews,
+});
+export const aiReview = (over: Partial<AiReviewRow> = {}): AiReviewRow => ({
+  id: 1, proposal_id: proposal().id, submitted_at: proposal().submitted_at!, created_at: "2026-12-24T11:41:00Z",
+  snapshot: { ticker: "AAPL", company_name: "애플", max_price_usd: "200", memo: proposal().draft.memo as BuyMemo },
+  points: [
+    { field: "reasons", claim: "이유 2와 3이 같은 말이다", detail: "둘 다 시장이 커진다는 말이다.", sources: [] },
+    { field: "bear_cases", claim: "큰 고객 한 곳의 비중이 빠졌다", detail: "매출의 40%가 한 곳에서 나온다.", sources: [
+      { title: "10-K 공시", url: "https://www.sec.gov/a", opened: true }, { title: "어느 기사", url: "https://news.example.com/b", opened: false }] },
+    { field: "exit_conditions", claim: "매도 조건에 숫자가 없다", detail: "얼마나 줄면 파는지 정하지 않았다.", sources: [] },
+  ], ...over,
 });
