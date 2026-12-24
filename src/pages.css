@@ -6,7 +6,7 @@
 .page-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 18px; align-items: start; }
 .stack { display: grid; gap: 18px; min-width: 0; }
 .form-title { margin: 22px 0 8px; font-size: 16px; font-weight: 900; }
-.field { display: grid; gap: 5px; margin-bottom: 12px; min-width: 0; }
+.field { display: grid; align-content: start; gap: 5px; margin-bottom: 12px; min-width: 0; }
 .field label { font-size: 13px; font-weight: 700; }
 .field small, .rule-list small, .fixed-rules small { color: var(--ink-soft); font-size: 12px; line-height: 1.5; }
 .field input, .field textarea, .field select {
@@ -34,12 +34,12 @@
 .fixed-rules, .history { display: grid; gap: 10px; margin: 16px 0 0; padding: 0; list-style: none; font-size: 14px; }
 .fixed-rules b, .fixed-rules small { display: block; }
 
+.top-bar { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
 .tab-bar { display: flex; align-items: center; gap: 6px; margin-bottom: 18px; }
 .tab-bar a { display: inline-flex; min-height: 44px; align-items: center; gap: 6px; padding: 8px 13px; border: 2px solid transparent; border-radius: 10px; font-size: 14px; font-weight: 700; text-decoration: none; white-space: nowrap; }
 .tab-bar a[aria-current] { border-color: var(--ink); background: var(--yellow); }
 .tab-bar a i { min-width: 20px; padding: 1px 6px; border-radius: 999px; background: var(--pink-deep); color: white; font-size: 11px; font-style: normal; text-align: center; }
-.tab-bar .link-btn { margin-left: auto; }
-.company-name { overflow: hidden; margin-right: 10px; font-size: 17px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
+.company-name { overflow: hidden; font-size: 17px; font-weight: 900; text-overflow: ellipsis; white-space: nowrap; }
 @media (max-width: 900px) { .page-grid { grid-template-columns: minmax(0, 1fr); } }
 
 .save-state { min-height: 20px; margin: 8px 0 0; color: var(--ink-soft); font-size: 13px; }
@@ -56,7 +56,7 @@
 .card-list .mini-badge { justify-content: center; font-size: 11px; }
 .card-list small { color: var(--ink-soft); font-size: 12px; text-align: right; }
 
-.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.stat-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 10px; margin: 0 0 12px; }
 .stat-grid div { padding: 12px; border: 2px solid var(--ink); border-radius: 10px; }
 .stat-grid dt { color: var(--ink-soft); font-size: 12px; font-weight: 700; }
 .stat-grid dd { margin: 4px 0 0; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
@@ -75,6 +75,23 @@ details summary { min-height: 44px; padding: 10px 0; font-size: 14px; font-weigh
 .office-stats .metric strong { display: block; margin-top: 6px; font-size: clamp(18px, 2.4vw, 26px); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
 .office-tools { align-items: center; margin: 0; }
 .brief-list { display: grid; gap: 8px; margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; list-style: disc; }
+.lead + form, .btn-row + .note { margin-top: 14px; }
+.console-quick { margin: 10px 0; }
 .console-line p { white-space: pre-wrap; }
 .rm.vacant { opacity: .45; filter: grayscale(.8); }
 .rm-dot.vacant { background: #cbbfc6; }
+
+/* 휴대폰: 탭 줄은 화면 아래에 붙이고, 누르는 곳은 44px 이상 */
+@media (max-width: 720px) {
+  .with-tabs { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .tab-bar { position: fixed; z-index: 60; inset: auto 0 0; gap: 0; margin: 0; padding: 4px 4px calc(4px + env(safe-area-inset-bottom)); border-top: 2px solid var(--ink); background: white; }
+  .tab-bar a { position: relative; flex: 1 1 0; min-width: 0; min-height: 52px; flex-direction: column; justify-content: center; gap: 2px; padding: 4px 2px; font-size: 11px; }
+  .tab-bar a span { font-size: 17px; line-height: 1.2; }
+  .tab-bar a i { position: absolute; top: 2px; right: 18%; }
+  .toast { bottom: calc(84px + env(safe-area-inset-bottom)); }
+  .btn, .console-quick button, .console-input input, .console-input button, .world-hud button, .window-close { min-height: 44px; }
+  .window-close { min-width: 44px; }
+  .office-stats { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+  .office-stats .metric:last-child { grid-column: auto; }
+  .world-viewport { height: 46vh; }
+}

@@ -16,7 +16,9 @@ import { ErrorNote, useNow } from "./ui";
 const TABS = [["office", "🏢", "오피스"], ["approvals", "🖋️", "결재실"], ["rules", "📕", "사규집"], ["trades", "📒", "매매 기록"], ["capital", "💰", "자본금"]] as const;
 type Tab = (typeof TABS)[number][0];
 
-const fromHash = (): Tab => TABS.find(([id]) => `#${id}` === location.hash)?.[0] ?? "office";
+/** 휴대폰에서는 결재실부터 연다. */
+const home = (): Tab => (window.matchMedia?.("(max-width: 720px)").matches ? "approvals" : "office");
+const fromHash = (): Tab => TABS.find(([id]) => `#${id}` === location.hash)?.[0] ?? home();
 
 export default function Shell({ api }: { api: Api }) {
   const [signedIn, setSignedIn] = useState<boolean>();
@@ -63,12 +65,14 @@ export default function Shell({ api }: { api: Api }) {
   return (
     <main className="page-shell with-tabs">
       <div className="wrap">
-        <nav className="tab-bar" aria-label="화면 이동">
+        <header className="top-bar">
           <b className="company-name">{data.company.name}</b>
+          <button className="link-btn" onClick={() => void api.signOut().then(() => setSignedIn(false), (e) => toast(errorMessage(e)))}>퇴근</button>
+        </header>
+        <nav className="tab-bar" aria-label="화면 이동">
           {TABS.map(([id, icon, label]) => (
             <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}{id === "approvals" && ready ? <i aria-label={`승인 가능 ${ready}건`}>{ready}</i> : null}</a>
           ))}
-          <button className="link-btn" onClick={() => void api.signOut().then(() => setSignedIn(false), (e) => toast(errorMessage(e)))}>퇴근</button>
         </nav>
         <ErrorNote text={error} />
         {tab === "office" ? <Office engine={engine} data={data} now={now} /> : null}

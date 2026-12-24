@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
 import { DEPARTMENTS, VACANT_DEPTS } from "../../company.config";
-import { usd } from "../data/format";
+import { drawdown, usd } from "../data/format";
 import type { CompanyData } from "../data/types";
 import OfficeWorld from "../game/OfficeWorld";
 import type { Agent, Company, Snapshot } from "../game/sim";
@@ -67,7 +67,7 @@ export default function Office({ engine, data, now }: { engine: Company; data: C
       <section className="office-stats" aria-label="회사 현황">
         <a className="metric yellow" href="#capital"><span>순자산</span><strong>{usd(s.equity)}</strong></a>
         <a className="metric mint" href="#capital"><span>현금 비중</span><strong>{cashPct}%</strong></a>
-        <a className="metric white" href="#capital"><span>최고점 대비</span><strong>-{s.drawdown_pct}%</strong></a>
+        <a className="metric white" href="#capital"><span>최고점 대비</span><strong>{drawdown(s.drawdown_pct)}</strong></a>
         <a className="metric pink" href="#approvals"><span>승인 가능한 결재</span><strong>{ready}건</strong></a>
       </section>
       <section className="live-grid">

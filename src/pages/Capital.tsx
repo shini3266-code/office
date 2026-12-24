@@ -1,6 +1,6 @@
 import { useState } from "react";
 import { backupFile, download } from "../data/backup";
-import { clean, krw, num, usd } from "../data/format";
+import { clean, drawdown, krw, num, usd } from "../data/format";
 import { newYorkDate, seoulDate, seoulDay } from "../data/time";
 import type { CashFlow, CashFlowInput, Position } from "../data/types";
 import type { Ctx } from "../data/useCompany";
@@ -13,7 +13,7 @@ const FLOW = { deposit: "입금", withdrawal: "출금", dividend: "배당" } as 
 function Summary({ data }: PageProps) {
   const s = data.status;
   const items = [
-    ["순자산", usd(s.equity)], ["쓸 수 있는 현금", usd(s.available_cash)], ["현금", usd(s.cash)], ["최고점 대비", `-${s.drawdown_pct}%`],
+    ["순자산", usd(s.equity)], ["쓸 수 있는 현금", usd(s.available_cash)], ["현금", usd(s.cash)], ["최고점 대비", drawdown(s.drawdown_pct)],
   ];
   return (
     <Win title="💰 자본금 현황">

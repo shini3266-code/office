@@ -16,3 +16,6 @@ export const krw = (value: string | null | undefined) => (value ? `${num(value)}
 
 /** "$1,234.5 " → "1234.5". 숫자가 아닌 글자는 서버가 거절하도록 남겨 둔다. */
 export const clean = (value: string) => value.replace(/[\s,$₩]/g, "");
+
+/** 최고점에서 줄어든 비율 */
+export const drawdown = (pct: string): string => (Number(pct) > 0 ? `-${pct}%` : "0%");
