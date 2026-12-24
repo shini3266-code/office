@@ -36,10 +36,10 @@ test("표마다 본인 행만 보이고 직접 쓸 수 없다", async () => {
   expect((await me.db.query("select ticker from public.trades")).rows).toEqual([{ ticker: "AAA" }]);
 });
 
-/** 로그인 없이 부를 수 있는 함수는 이 둘뿐이다. 둘 다 출입증부터 확인한다. */
-const REVIEWER = ["reviewer_file", "reviewer_inbox"];
+/** 로그인 없이 부를 수 있는 함수는 이 넷뿐이다. 모두 출입증부터 확인한다. */
+const DESKS = ["analyst_file", "analyst_inbox", "reviewer_file", "reviewer_inbox"];
 
-test("로그인하지 않으면 심사역 창구 두 개 말고는 읽기와 실행이 모두 막힌다", async () => {
+test("로그인하지 않으면 AI 직원 창구 네 개 말고는 읽기와 실행이 모두 막힌다", async () => {
   for (const t of tables) {
     const { rows } = await db.admin.query("select has_table_privilege('anon', $1, 'select') as ok", [`public.${t}`]);
     expect([t, rows[0].ok]).toEqual([t, false]);
@@ -49,22 +49,23 @@ test("로그인하지 않으면 심사역 창구 두 개 말고는 읽기와 실
     const { rows } = await db.admin.query("select has_function_privilege('anon', $1, 'execute') as ok", [f.sig]);
     if (rows[0].ok) open.push(f.name);
   }
-  expect(open.sort()).toEqual(REVIEWER);
+  expect(open.sort()).toEqual(DESKS);
 });
 
-test("맞는 출입증이 있어도 창구 두 개 말고는 아무것도 못 한다", async () => {
+test("맞는 출입증이 있어도 창구 네 개 말고는 아무것도 못 한다", async () => {
   const guest = await db.guest({ "x-reviewer-token": await rpc(me.db, "issue_reviewer_pass") });
   expect((await rpc(guest, "reviewer_inbox")).proposals).toHaveLength(1);
+  expect((await rpc(guest, "analyst_inbox")).requests).toEqual([]);
   for (const t of tables) await expect(guest.query(`select * from public.${t}`), t).rejects.toThrow(/permission denied/);
   for (const sql of [`select public.approve_proposal('${proposalId}', '네')`, "select public.record_trade('{}', gen_random_uuid())",
-    "select public.issue_reviewer_pass()", "select public.company_status()"])
+    "select public.issue_reviewer_pass()", "select public.analyst_status()", "select public.cancel_research(gen_random_uuid())", "select public.company_status()"])
     await expect(guest.query(sql), sql).rejects.toThrow(/permission denied/);
 });
 
 test("밑줄로 시작하는 내부 함수와 남의 사규를 읽는 함수는 직접 부를 수 없다", async () => {
   for (const f of functions) {
     const { rows } = await db.admin.query("select has_function_privilege('authenticated', $1, 'execute') as ok", [f.sig]);
-    expect([f.sig, rows[0].ok]).toEqual([f.sig, !f.name.startsWith("_") && f.name !== "current_rules" && !REVIEWER.includes(f.name)]);
+    expect([f.sig, rows[0].ok]).toEqual([f.sig, !f.name.startsWith("_") && f.name !== "current_rules" && !DESKS.includes(f.name)]);
   }
 });
 
