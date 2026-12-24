@@ -37,7 +37,7 @@ export default async function setup() {
 
   const port = await freePort();
   run("pg_ctl", ["-D", DATA, "-w", "-l", join(DIR, "log"), "-o",
-    `-p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${DIR} -c fsync=off`, "start"]);
+    `-p ${port} -c listen_addresses=127.0.0.1 -c unix_socket_directories=${DIR} -c fsync=off -c max_connections=300`, "start"]);
   process.env.OFFICE_TEST_PG_PORT = String(port);
 
   const c = new pg.Client({ host: "127.0.0.1", port, user: "postgres", database: "postgres" });
