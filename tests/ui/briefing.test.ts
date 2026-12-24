@@ -4,7 +4,7 @@ import { expect, test } from "vitest";
 import { UNLOCKABLE } from "../../company.config";
 import { answer, briefing, celebrations, deptReport, isOpen, meetingLines, officeEvents, roomLights } from "../../src/office/briefing";
 import type { CompanyData, GrowthStatus, RoomId } from "../../src/data/types";
-import { closing, companyData, growthData, growthStatus, position, promotion, proposal, tradeRow } from "./setup";
+import { aiReview, closing, companyData, growthData, growthStatus, position, promotion, proposal, reviewerData, tradeRow } from "./setup";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
 const status = (over = {}) => ({ ...companyData().status, ...over });
@@ -153,4 +153,16 @@ test("축하는 하루 안에 생긴 승진과 건물 승급에만 한다", () =
   expect(celebrations(data, new Date("2027-01-06T00:00:01Z"))).toEqual([]);
   expect(celebrations(grown({}, { closings: [closing({ id: 4, building: 1 }), closing({ building: 1, month: "2026-11-01", closed_at: "2026-12-02T00:00:00Z" })] }), JAN)).toEqual([]);
   expect(celebrations(companyData({ trades: [tradeRow({ created_at: JAN.toISOString() })], status: status({ equity: "999999.00" }) }), JAN)).toEqual([]);
+});
+
+test("반대 심사역은 남긴 반론 수만 말하고 하루 지난 반론은 다시 알리지 않는다", () => {
+  const data = companyData({ proposals: [proposal()], reviewer: reviewerData({}, [aiReview()]) });
+  const at = (iso: string) => new Date(iso);
+  expect(deptReport("qa", data, at("2026-12-24T12:00:00Z"))).toBe("AAPL 결재서에 반론 3개를 남겼습니다.");
+  const told = (iso: string, d = data) => officeEvents(d, at(iso)).filter((e) => e.key.startsWith("review:"));
+  expect(told("2026-12-25T11:41:00Z")).toEqual([{ key: "review:1", deptId: "qa", text: "AAPL 결재서에 반론 3개를 남겼습니다. 승인하기 전에 읽어 주세요." }]);
+  expect(told("2026-12-25T11:41:01Z")).toEqual([]);
+  const old = companyData({ proposals: [proposal({ submitted_at: "2026-12-24T11:50:00Z" })], reviewer: reviewerData({}, [aiReview()]) });
+  expect(told("2026-12-24T12:00:00Z", old)).toEqual([]);
+  expect(deptReport("qa", old, at("2026-12-24T12:00:00Z"))).toBe("반론할 매수 결재서가 없습니다.");
 });

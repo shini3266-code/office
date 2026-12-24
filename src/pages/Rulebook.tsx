@@ -4,6 +4,7 @@ import { isRuleWindow, nextRuleWindow, seoulDay } from "../data/time";
 import type { RuleSet } from "../data/types";
 import type { Ctx } from "../data/useCompany";
 import { ErrorNote, useAction, Win } from "../ui";
+import ReviewerDesk from "./ReviewerDesk";
 import RuleFields, { RULE_KEYS, RULE_LABELS, type RuleDraft } from "./RuleFields";
 
 const FIXED = [
@@ -14,7 +15,8 @@ const FIXED = [
 ];
 const toDraft = (r: RuleSet) => Object.fromEntries(RULE_KEYS.map((k) => [k, String(r[k])])) as RuleDraft;
 
-export default function Rulebook({ api, data, refresh, toast, now }: Ctx & { now: Date }) {
+export default function Rulebook(props: Ctx & { now: Date }) {
+  const { api, data, refresh, toast, now } = props;
   const [current, ...past] = data.rules;
   const [draft, setDraft] = useState(() => toDraft(current));
   const { busy, error, run } = useAction();
@@ -58,6 +60,7 @@ export default function Rulebook({ api, data, refresh, toast, now }: Ctx & { now
           </>
         ) : null}
       </Win>
+      <ReviewerDesk {...props} />
     </div>
   );
 }

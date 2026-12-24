@@ -5,6 +5,7 @@ import { expect, test, vi } from "vitest";
 import type { Api } from "../../src/data/api";
 import type { BuyMemo, CompanyData } from "../../src/data/types";
 import ApprovalRoom from "../../src/pages/approvals/ApprovalRoom";
+import ReviewerDesk from "../../src/pages/ReviewerDesk";
 import { aiReview, companyData, proposal, reviewerData, stubApi } from "./setup";
 
 const READY = new Date("2026-12-25T00:00:00Z");
@@ -89,4 +90,76 @@ test("다시 제출하면 예전 반론은 지난 반론에 그때의 글과 함
 test("다른 결재서의 반론은 섞이지 않는다", async () => {
   await open({ reviewer: reviewerData({}, [aiReview({ proposal_id: "22222222-2222-4222-8222-222222222222" })]) });
   expect(box().textContent).not.toContain("이유 2와 3이 같은 말이다");
+});
+
+// AI 심사역 칸 ---------------------------------------------------------------
+
+const TOKEN = "f".repeat(64);
+const desk = (status: Parameters<typeof reviewerData>[0], api: Partial<Api> = {}, now = READY) => {
+  const refresh = vi.fn(async () => {});
+  const toast = vi.fn();
+  return { refresh, toast, user: userEvent.setup(),
+    ...render(<ReviewerDesk api={stubApi(api)} data={companyData({ reviewer: reviewerData(status) })} refresh={refresh} toast={toast} now={now} />) };
+};
+
+test("이번 달 건수와 마지막 방문을 보여준다", () => {
+  desk({ used: 3 });
+  expect(document.body.textContent).toContain("3 / 10건");
+  expect(document.body.textContent).toContain("12월 24일 20:40");
+});
+
+test("출입증은 만든 직후에만 보이고 화면을 다시 열면 없다", async () => {
+  const { user, refresh, unmount } = desk({ has_pass: false, issued_at: null, last_seen_at: null }, { issueReviewerPass: async () => TOKEN });
+  await user.click(screen.getByRole("button", { name: "출입증 만들기" }));
+  expect(screen.getByLabelText<HTMLInputElement>("새 출입증").value).toBe(TOKEN);
+  expect(screen.getByText(/지금만 볼 수 있습니다/).textContent).toContain("대화창에는 붙여 넣지 마세요");
+  expect(refresh).toHaveBeenCalled();
+  expect(JSON.stringify([{ ...localStorage }, { ...sessionStorage }])).not.toContain(TOKEN);
+  await user.click(screen.getByRole("button", { name: "복사" }));
+  expect(await navigator.clipboard.readText()).toBe(TOKEN);
+  unmount();
+  desk({});
+  expect(screen.queryByLabelText("새 출입증")).toBeNull();
+  expect(document.body.innerHTML).not.toContain(TOKEN);
+});
+
+test("복사가 막힌 기기에서는 직접 복사하라고 알린다", async () => {
+  const { user } = desk({ has_pass: false }, { issueReviewerPass: async () => TOKEN });
+  await user.click(screen.getByRole("button", { name: "출입증 만들기" }));
+  vi.spyOn(navigator.clipboard, "writeText").mockRejectedValueOnce(new Error("막힘"));
+  await user.click(screen.getByRole("button", { name: "복사" }));
+  expect(screen.getByRole("alert").textContent).toContain("길게 눌러");
+});
+
+test("다시 만들기와 없애기는 한 번 더 확인한다", async () => {
+  const issueReviewerPass = vi.fn(async () => TOKEN);
+  const revokeReviewerPass = vi.fn(async () => {});
+  const { user } = desk({}, { issueReviewerPass, revokeReviewerPass });
+  await user.click(screen.getByRole("button", { name: "출입증 다시 만들기" }));
+  expect(issueReviewerPass).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "그대로 두기" }));
+  await user.click(screen.getByRole("button", { name: "출입증 없애기" }));
+  expect(revokeReviewerPass).not.toHaveBeenCalled();
+  await user.click(screen.getByRole("button", { name: "정말 없애기" }));
+  expect(revokeReviewerPass).toHaveBeenCalledOnce();
+  await user.click(screen.getByRole("button", { name: "출입증 다시 만들기" }));
+  await user.click(screen.getByRole("button", { name: "정말 다시 만들기" }));
+  expect(issueReviewerPass).toHaveBeenCalledOnce();
+  expect(screen.getByLabelText("새 출입증")).toBeTruthy();
+});
+
+test("72시간이 넘게 다녀가지 않으면 알리고 72시간이면 알리지 않는다", () => {
+  const warn = () => screen.queryByText(/3일 넘게 다녀가지 않았습니다/);
+  const seen = { last_seen_at: "2026-12-22T00:00:00Z" };
+  desk(seen, {}, new Date("2026-12-25T00:00:00Z"));
+  expect(warn()).toBeNull();
+  cleanup();
+  desk(seen, {}, new Date("2026-12-25T00:00:01Z"));
+  expect(warn()).toBeTruthy();
+  cleanup();
+  desk({ issued_at: "2026-12-22T00:00:00Z", last_seen_at: null }, {}, new Date("2026-12-25T00:00:01Z"));
+  expect(warn()).toBeTruthy();
+  cleanup();
+  desk({ has_pass: false, issued_at: null, last_seen_at: null });
+  expect(warn()).toBeNull();
 });

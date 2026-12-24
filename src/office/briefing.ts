@@ -4,7 +4,7 @@ import { accidentText } from "../data/accidents";
 import { num, usd } from "../data/format";
 import { CATS, DECOR, LESSONS, lessonRanking, monthName, quarterName, timeline, TO_BUILDING, toRank } from "../data/growth";
 import { seoulDay } from "../data/time";
-import type { CompanyData, Proposal, RoomId } from "../data/types";
+import type { AiReviewRow, CompanyData, Proposal, RoomId } from "../data/types";
 import type { OfficeEvent } from "../game/sim";
 import { MEETING_SEATS } from "../game/world";
 import { displayState, missingFields, type DisplayState } from "../pages/approvals/state";
@@ -18,6 +18,11 @@ const accidents = (data: CompanyData) => data.trades.filter((t) => t.accident_co
 const stale = (data: CompanyData) => data.status.positions.filter((p) => p.price_stale).map((p) => p.ticker);
 const overLimit = (data: CompanyData) => data.status.positions.filter((p) => p.over_limit).map((p) => p.ticker);
 const noMemo = (data: CompanyData) => data.status.positions.filter((p) => !data.status.exit_conditions[p.ticker]?.length).map((p) => p.ticker);
+
+/** 승인을 기다리는 글에 달린 반론. 고쳐서 다시 제출하기 전의 반론은 뺀다. */
+const rebuttals = (data: CompanyData) => data.reviewer.reviews.filter((r) =>
+  data.proposals.some((p) => p.id === r.proposal_id && p.status === "submitted" && p.submitted_at === r.submitted_at));
+const rebutted = (r: AiReviewRow) => `${r.snapshot.ticker} 결재서에 반론 ${r.points.length}개를 남겼습니다.`;
 
 /** 승진해서 연 방만 직원이 있다. 나머지 방은 처음부터 열려 있다. */
 export const isOpen = (deptId: string, data: CompanyData) => !UNLOCKABLE.includes(deptId) || data.growth.status.rooms.includes(deptId as RoomId);
@@ -51,6 +56,8 @@ export function officeEvents(data: CompanyData, now: Date): OfficeEvent[] {
     if (now.getTime() - Date.parse(t.created_at) > DAY) continue; // 지난 사고를 접속할 때마다 되풀이하지 않는다
     events.push({ key: `accident:${t.id}`, deptId: "review", text: `${t.ticker} 매매를 사고로 기록했습니다. ${accidentText(t.accident_codes)}. 숨기지 않고 적어 주셔서 다행입니다.` });
   }
+  for (const r of rebuttals(data))
+    if (now.getTime() - Date.parse(r.created_at) <= DAY) events.push({ key: `review:${r.id}`, deptId: "qa", text: `${rebutted(r)} 승인하기 전에 읽어 주세요.` });
   return events;
 }
 
@@ -80,8 +87,11 @@ export function deptReport(deptId: string, data: CompanyData, now: Date): string
   switch (deptId) {
     case "research":
       return drafts.length ? `작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("reasons")}건은 사는 이유가 덜 채워졌습니다.` : "작성 중인 매수 결재서가 없습니다.";
-    case "qa":
-      return drafts.length ? `작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("bear_cases")}건은 망할 이유나 답변이 모자랍니다.` : "반론할 매수 결재서가 없습니다.";
+    case "qa": {
+      const lines = rebuttals(data).map(rebutted);
+      if (drafts.length) lines.unshift(`작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("bear_cases")}건은 망할 이유나 답변이 모자랍니다.`);
+      return lines.join(" ") || "반론할 매수 결재서가 없습니다.";
+    }
     case "strategy1": {
       const [ready, waiting, open] = (["승인 가능", "숙성 중", "승인됨"] as const).map((s) => pick(data, now, s));
       return [`승인 가능 ${ready.length}건`, `숙성 중 ${waiting.length}건`, `승인 후 미체결 ${open.length}건`].join(" · ") + (ready.length ? `. 기다리는 결재서: ${names(ready)}` : "");
