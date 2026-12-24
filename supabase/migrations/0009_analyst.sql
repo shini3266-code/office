@@ -110,14 +110,15 @@ declare
   v_ticker text := public._ticker(p_ticker);
   v_name text := public._text(p_company_name, 'company_name');
   v_question text := btrim(coalesce(p_question, ''), E' \t\r\n');
-  v_owner uuid;
+  v_old public.research_requests;
 begin
   if p_id is null then perform public._fail('invalid_input', '{"field":"id"}'); end if;
   if length(v_name) > 200 then perform public._fail('invalid_input', '{"field":"company_name"}'); end if;
   if length(v_question) > 200 then perform public._fail('invalid_input', '{"field":"question"}'); end if;
-  select user_id into v_owner from public.research_requests where id = p_id;
+  select * into v_old from public.research_requests where id = p_id;
   if found then
-    if v_owner <> v_user then perform public._fail('invalid_input', '{"field":"id"}'); end if;
+    if v_old.user_id <> v_user then perform public._fail('invalid_input', '{"field":"id"}'); end if;
+    if v_old.canceled_at is not null then perform public._fail('wrong_status'); end if;
     return; -- 답을 못 받아 다시 보낸 의뢰
   end if;
   if exists (select 1 from public.research_requests where user_id = v_user and ticker = v_ticker and report is null and canceled_at is null) then

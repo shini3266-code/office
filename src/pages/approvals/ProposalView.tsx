@@ -35,7 +35,7 @@ export default function ProposalView({ api, data, refresh, toast, now, p, onClos
       <p className="lead">{p.side === "buy" ? `${usd(p.amount_usd)}까지 · 한 주에 최고 ${usd(p.max_price_usd)}` : `${p.quantity}주 매도`}</p>
       <Memo draft={p.draft} />
       <AiReview data={data} proposalId={p.id} submittedAt={p.submitted_at} />
-      {p.side === "buy" ? <ResearchFold data={data} ticker={p.ticker!} now={now} /> : null}
+      {p.side === "buy" ? <ResearchFold data={data} ticker={p.ticker ?? p.draft.ticker} now={now} /> : null}
       {p.exit_condition_id ? (
         <dl className="memo"><dt>해당한 매도 조건 (미리 정한 것이라 숙성을 건너뜀)</dt><dd>{exitCondition(data, p) ?? "조건 기록을 찾을 수 없습니다"}</dd></dl>
       ) : null}

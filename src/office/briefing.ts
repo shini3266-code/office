@@ -95,7 +95,7 @@ export function deptReport(deptId: string, data: CompanyData, now: Date): string
       const queue = researchQueue(data).length;
       if (queue) lines.push(`조사를 기다리는 종목이 ${queue}건 있습니다.`);
       if (drafts.length) lines.unshift(`작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("reasons")}건은 사는 이유가 덜 채워졌습니다.`);
-      return lines.join(" ") || "작성 중인 매수 결재서가 없습니다.";
+      return lines.join(" ") || "작성 중인 매수 결재서가 없습니다. 기다리는 조사 의뢰도 없습니다.";
     }
     case "qa": {
       const lines = rebuttals(data).map(rebutted);

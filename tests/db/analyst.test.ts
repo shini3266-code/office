@@ -108,6 +108,7 @@ test("조사하는 사이 취소하면 저장되지 않고 한도도 줄지 않�
   await rpc(me.db, "cancel_research", { p_id: id });
   await rpc(me.db, "cancel_research", { p_id: id });
   expect((await inbox(c)).requests).toEqual([]);
+  await expectCode(ask(me, { p_id: id }), "wrong_status"); // 맡긴 것처럼 보이면 안 된다
   await expectCode(file(c, id), "wrong_status");
   expect(await status(me)).toMatchObject({ used: 0, remaining_today: 2 });
   const done = await ask(me);

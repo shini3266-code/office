@@ -177,10 +177,10 @@ test("애널리스트는 자료가 왔다는 것과 기다리는 건수만 말�
   expect(told("2026-12-25T10:45:01Z")).toEqual([]);
   const writing = { ...data, proposals: [proposal({ status: "draft" })] };
   expect(deptReport("research", writing, at("2026-12-26T00:00:00Z"))).toBe("작성 중인 매수 결재서 1건 가운데 0건은 사는 이유가 덜 채워졌습니다. 조사를 기다리는 종목이 1건 있습니다.");
-  expect(deptReport("research", companyData(), NOW)).toBe("작성 중인 매수 결재서가 없습니다.");
+  expect(deptReport("research", companyData(), NOW)).toBe("작성 중인 매수 결재서가 없습니다. 기다리는 조사 의뢰도 없습니다.");
 });
 
 test("조사를 물으면 애널리스트가 답하고, 모르는 말에는 조사를 맡길 곳을 알려 준다", () => {
-  expect(answer("조사 자료 왔어?", companyData(), NOW).deptId).toBe("research");
+  expect(answer("조사 자료 왔어?", companyData(), NOW)).toEqual({ deptId: "research", text: "작성 중인 매수 결재서가 없습니다. 기다리는 조사 의뢰도 없습니다." });
   expect(answer("오늘 날씨", companyData(), NOW).text).toContain("종목을 추천하지는 않아요. 조사는 결재실의 ‘조사 의뢰’에 맡겨 주세요.");
 });

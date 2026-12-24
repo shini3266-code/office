@@ -38,7 +38,20 @@ test("티커와 회사 이름, 궁금한 점을 적어 맡긴다. 실패하고 �
   expect(second).toEqual([expect.stringMatching(/^[0-9a-f-]{36}$/), "COST", "코스트코", "회원비는?"]);
   expect(first).toEqual(second);
   expect([input("티커").value, input("회사 이름").value, input("궁금한 점 (선택)").value]).toEqual(["", "", ""]);
-  expect(refresh).toHaveBeenCalledOnce();
+  expect(refresh).toHaveBeenCalledTimes(2); // 답만 못 받고 저장됐을 수 있어 실패해도 목록을 다시 읽는다
+});
+
+test("답을 못 받은 의뢰를 취소한 뒤 같은 글로 맡기면 새 의뢰가 된다", async () => {
+  const requestResearch = vi.fn<Api["requestResearch"]>().mockRejectedValueOnce({ message: "Failed to fetch" }).mockResolvedValue();
+  const { user } = show({ research: researchData([waitingRequest()]) }, { requestResearch, cancelResearch: async () => {} });
+  await user.type(input("티커"), "COST");
+  await user.type(input("회사 이름"), "코스트코");
+  await user.click(screen.getByRole("button", { name: "조사 맡기기" }));
+  await user.click(within(desk()).getByRole("button", { name: "COST 의뢰 취소" }));
+  await user.click(within(desk()).getByRole("button", { name: "COST 의뢰 정말 취소" }));
+  await user.click(screen.getByRole("button", { name: "조사 맡기기" }));
+  const [first, second] = requestResearch.mock.calls;
+  expect(second[0]).not.toBe(first[0]);
 });
 
 test("기다리는 의뢰는 언제 조사하는지 알려 준다", () => {
@@ -139,6 +152,8 @@ test("매수 결재서에 같은 티커의 가장 최근 자료가 접혀 있다
   for (const [name, p, seen] of [
     ["제출한 매수", proposal(), true],
     ["작성 중인 매수", proposal({ status: "draft", ticker: null, draft: { ...proposal().draft, ticker: "aapl" } }), true],
+    ["제출 전에 버린 매수", proposal({ status: "withdrawn", ticker: null, company_name: null, submitted_at: null, ready_at: null }), true],
+    ["티커도 안 쓰고 버린 매수", proposal({ status: "withdrawn", ticker: null, submitted_at: null, ready_at: null, draft: { ...proposal().draft, ticker: "" } }), false],
     ["다른 티커", proposal({ ticker: "MSFT" }), false],
     ["매도", proposal({ side: "sell", quantity: "1", draft: sell }), false],
   ] as const) {

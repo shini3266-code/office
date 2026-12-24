@@ -19,7 +19,12 @@ export default function ResearchDesk({ api, data, refresh, toast, now, onRead }:
 
   const ask = () => run(async () => {
     const args = [ticker.trim().toUpperCase(), name.trim(), question.trim()] as const;
-    await api.requestResearch(request.idFor(args), ...args);
+    try {
+      await api.requestResearch(request.idFor(args), ...args);
+    } catch (e) {
+      await refresh(); // 답만 못 받고 저장됐을 수 있다
+      throw e;
+    }
     request.done();
     setTicker("");
     setName("");
@@ -29,6 +34,7 @@ export default function ResearchDesk({ api, data, refresh, toast, now, onRead }:
   });
   const cancel = (id: string) => run(async () => {
     await api.cancelResearch(id);
+    request.done(); // 취소한 의뢰의 번호를 다시 쓰지 않는다
     setCanceling("");
     await refresh();
     toast("의뢰를 취소했습니다");
