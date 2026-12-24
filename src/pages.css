@@ -55,3 +55,17 @@
 .card-list button:hover { background: var(--pink-bg); }
 .card-list .mini-badge { justify-content: center; font-size: 11px; }
 .card-list small { color: var(--ink-soft); font-size: 12px; text-align: right; }
+
+.stat-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(140px, 1fr)); gap: 10px; margin: 0 0 12px; }
+.stat-grid div { padding: 12px; border: 2px solid var(--ink); border-radius: 10px; }
+.stat-grid dt { color: var(--ink-soft); font-size: 12px; font-weight: 700; }
+.stat-grid dd { margin: 4px 0 0; font-size: 20px; font-weight: 900; font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.records { display: grid; gap: 14px; margin: 0 0 14px; padding: 0; list-style: none; }
+.records > li { min-width: 0; padding-bottom: 12px; border-bottom: 1.5px dashed var(--pink-line); }
+.records > li:last-child { border-bottom: 0; }
+.records .note { margin: 6px 0 8px; }
+.record-head { display: flex; flex-wrap: wrap; gap: 4px 12px; align-items: baseline; font-size: 15px; }
+.record-head small { margin-left: auto; color: var(--ink-soft); font-size: 12px; }
+.canceled .record-head { color: var(--ink-soft); text-decoration: line-through; }
+.cancel-box { padding-top: 8px; }
+details summary { min-height: 44px; padding: 10px 0; font-size: 14px; font-weight: 700; cursor: pointer; }

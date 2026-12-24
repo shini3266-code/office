@@ -5,9 +5,11 @@ import { errorMessage } from "./data/errors";
 import { useCompany } from "./data/useCompany";
 import ApprovalRoom from "./pages/approvals/ApprovalRoom";
 import { displayState } from "./pages/approvals/state";
+import Capital from "./pages/Capital";
 import Founding from "./pages/Founding";
 import Login from "./pages/Login";
 import Rulebook from "./pages/Rulebook";
+import Trades from "./pages/Trades";
 import { ErrorNote, useNow } from "./ui";
 
 const TABS = [["office", "🏢", "오피스"], ["approvals", "🖋️", "결재실"], ["rules", "📕", "사규집"], ["trades", "📒", "매매 기록"], ["capital", "💰", "자본금"]] as const;
@@ -69,6 +71,8 @@ export default function Shell({ api }: { api: Api }) {
         {tab === "office" ? <App /> : null}
         {tab === "approvals" ? <ApprovalRoom {...ctx} now={now} /> : null}
         {tab === "rules" ? <Rulebook {...ctx} now={now} /> : null}
+        {tab === "trades" ? <Trades {...ctx} now={now} /> : null}
+        {tab === "capital" ? <Capital {...ctx} now={now} /> : null}
       </div>
       <div className={`toast ${toastText ? "show" : ""}`} role="status">{toastText}</div>
     </main>
