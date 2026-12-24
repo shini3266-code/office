@@ -69,3 +69,12 @@
 .canceled .record-head { color: var(--ink-soft); text-decoration: line-through; }
 .cancel-box { padding-top: 8px; }
 details summary { min-height: 44px; padding: 10px 0; font-size: 14px; font-weight: 700; cursor: pointer; }
+
+.office-stats { display: grid; grid-template-columns: repeat(4, minmax(0, 1fr)); gap: 12px; margin-bottom: 16px; }
+.office-stats .metric { min-height: 0; padding: 12px 14px; text-decoration: none; }
+.office-stats .metric strong { display: block; margin-top: 6px; font-size: clamp(18px, 2.4vw, 26px); font-variant-numeric: tabular-nums; overflow-wrap: anywhere; }
+.office-tools { align-items: center; margin: 0; }
+.brief-list { display: grid; gap: 8px; margin: 0; padding-left: 18px; font-size: 14px; line-height: 1.6; list-style: disc; }
+.console-line p { white-space: pre-wrap; }
+.rm.vacant { opacity: .45; filter: grayscale(.8); }
+.rm-dot.vacant { background: #cbbfc6; }

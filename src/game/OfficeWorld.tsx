@@ -1,6 +1,7 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
-import type { Agent, Company, DeptStatus, Snapshot } from "./sim";
+import type { Light } from "../office/briefing";
+import type { Agent, Company, Snapshot } from "./sim";
 import {
   CEO_ROOM,
   MEETING_ROOM,
@@ -12,17 +13,12 @@ import {
   roomOf,
 } from "./world";
 
-const STATUS_CLASS: Record<DeptStatus, string> = {
-  "완료": "done",
-  "진행 중": "working",
-  "승인 대기": "approval",
-  "연동 대기": "blocked",
-  "대기": "waiting",
-};
+const LIGHT_CLASS: Record<Light, string> = { "할 일": "approval", "평온": "done", "공실": "vacant" };
 
 type Props = {
   engine: Company;
   snap: Snapshot;
+  lights: Record<string, Light>;
   selectedId: string | null;
   follow: boolean;
   onSelect: (agent: Agent) => void;
@@ -57,9 +53,6 @@ const AgentLayer = memo(function AgentLayer({
           }
         >
           <span className="ag-bubble" />
-          <span className="ag-bar">
-            <i />
-          </span>
           <span className="ag-body">
             <i className="p-shadow" />
             <i className="p-leg l" />
@@ -112,7 +105,7 @@ const PropLayer = memo(function PropLayer() {
   );
 });
 
-export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect }: Props) {
+export default function OfficeWorld({ engine, snap, lights, selectedId, follow, onSelect }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const agentRefs = useRef(new Map<string, HTMLDivElement>());
@@ -127,14 +120,13 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
   }, [selectedId]);
 
   const hotRoom = useMemo(() => {
-    if (snap.spotlight) return snap.spotlight; // 대표 지시로 지목된 방 우선
+    if (snap.spotlight) return snap.spotlight; // 대표 지시로 질문을 받은 방 우선
     if (snap.meetingTitle) return MEETING_ROOM.id;
     if (snap.reporting) return CEO_ROOM.id; // 팀장이 대표실로 보고하러 오는 중
-    const working = Object.entries(snap.deptStatus).find(([, status]) => status === "진행 중");
-    return working?.[0] ?? null;
-  }, [snap.spotlight, snap.meetingTitle, snap.reporting, snap.deptStatus]);
+    return null;
+  }, [snap.spotlight, snap.meetingTitle, snap.reporting]);
 
-  /** 카메라가 비출 지점 — 지목된 방 > 회의실 > 대표실(보고) > 작업 중인 부서 */
+  /** 카메라가 비출 지점 — 지목된 방 > 회의실 > 대표실(보고) */
   const focus = useMemo(() => {
     if (hotRoom) {
       const room = roomOf(hotRoom);
@@ -210,8 +202,7 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
 
           const cls =
             `ag f-${agent.facing} a-${agent.anim} r-${agent.rank}` +
-            (agent.id === picked ? " selected" : "") +
-            (agent.status === "출근 전" ? " offstage" : "");
+            (agent.id === picked ? " selected" : "");
           if (el.className !== cls) el.className = cls;
 
           const bubble = el.firstElementChild as HTMLElement;
@@ -221,12 +212,6 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
             bubble.textContent = text;
             bubble.className = `ag-bubble ${agent.speechKind}${text ? " on" : ""}`;
           }
-
-          const bar = el.children[1] as HTMLElement;
-          const fill = bar.firstElementChild as HTMLElement;
-          const show = agent.anim === "type" ? "1" : "0";
-          if (bar.style.opacity !== show) bar.style.opacity = show;
-          if (show === "1") fill.style.width = `${Math.round(agent.progress * 100)}%`;
         }
       }
       raf = requestAnimationFrame(paint);
@@ -277,11 +262,11 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
           <div className="world-floor" />
 
           {ROOMS.map((room) => {
-            const status = snap.deptStatus[room.id];
+            const status = lights[room.id];
             return (
               <div
                 key={room.id}
-                className={`rm rm-${room.kind} ${status ? STATUS_CLASS[status] : ""} ${
+                className={`rm rm-${room.kind} ${status ? LIGHT_CLASS[status] : ""} ${
                   hotRoom === room.id ? "hot" : ""
                 }`}
                 style={{
@@ -295,7 +280,7 @@ export default function OfficeWorld({ engine, snap, selectedId, follow, onSelect
                   <b>
                     {room.icon} {room.name}
                   </b>
-                  {status ? <i className={`rm-dot ${STATUS_CLASS[status]}`} title={status} /> : null}
+                  {status ? <i className={`rm-dot ${LIGHT_CLASS[status]}`} title={status} /> : null}
                 </span>
                 <span className="rm-code">{room.short}</span>
                 {room.doors.map((door) => (

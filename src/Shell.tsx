@@ -1,8 +1,9 @@
 import { useCallback, useEffect, useState } from "react";
-import App from "./App";
 import type { Api } from "./data/api";
 import { errorMessage } from "./data/errors";
 import { useCompany } from "./data/useCompany";
+import { Company } from "./game/sim";
+import Office from "./office/Office";
 import ApprovalRoom from "./pages/approvals/ApprovalRoom";
 import { displayState } from "./pages/approvals/state";
 import Capital from "./pages/Capital";
@@ -24,6 +25,8 @@ export default function Shell({ api }: { api: Api }) {
   const [toastText, setToastText] = useState("");
   const { data, error, refresh } = useCompany(api, signedIn === true);
   const now = useNow();
+  // 탭을 오가도 같은 보고를 되풀이하지 않도록 사무실은 여기서 하나만 만든다.
+  const [engine] = useState(() => new Company());
 
   useEffect(() => {
     api.isSignedIn().then(setSignedIn, (e) => setStartError(errorMessage(e)));
@@ -68,11 +71,15 @@ export default function Shell({ api }: { api: Api }) {
           <button className="link-btn" onClick={() => void api.signOut().then(() => setSignedIn(false), (e) => toast(errorMessage(e)))}>퇴근</button>
         </nav>
         <ErrorNote text={error} />
-        {tab === "office" ? <App /> : null}
+        {tab === "office" ? <Office engine={engine} data={data} now={now} /> : null}
         {tab === "approvals" ? <ApprovalRoom {...ctx} now={now} /> : null}
         {tab === "rules" ? <Rulebook {...ctx} now={now} /> : null}
         {tab === "trades" ? <Trades {...ctx} now={now} /> : null}
         {tab === "capital" ? <Capital {...ctx} now={now} /> : null}
+        <footer>
+          픽셀 오피스 원본: 갓생맘 🎀 <a href="https://www.instagram.com/godseng.mom/" target="_blank" rel="noreferrer">@godseng.mom</a>
+          <br />© godseng.mom · 자유롭게 쓰되 무단 재판매 금지
+        </footer>
       </div>
       <div className={`toast ${toastText ? "show" : ""}`} role="status">{toastText}</div>
     </main>
