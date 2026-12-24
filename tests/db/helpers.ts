@@ -25,3 +25,38 @@ export async function company(db: Db, cash?: string, rules = {}): Promise<User> 
   if (cash) await deposit(u, cash);
   return u;
 }
+
+export const fullMemo = {
+  reasons: ["현금 흐름이 꾸준하다", "점유율이 늘고 있다", "부채가 적다"],
+  why_now: "실적 발표 뒤 하락", why_price: "이익 대비 싸다", why_size: "처음이라 작게",
+  bear_cases: [
+    { risk: "경쟁 심화", answer: "전환 비용이 높다" },
+    { risk: "규제", answer: "매출 비중이 작다" },
+    { risk: "경기 둔화", answer: "현금이 넉넉하다" },
+  ],
+  exit_conditions: [{ id: "c1", text: "2분기 연속 매출 감소" }],
+  worst_loss_usd: "500", worst_impact: "자본금의 5% 감소", no_debt: true, understand: true,
+};
+export const buyDraft = (over: Record<string, unknown> = {}) => ({
+  side: "buy", ticker: "AAA", company_name: "에이 회사", amount_usd: "1000", max_price_usd: "100", memo: fullMemo, ...over,
+});
+export const sellDraft = (over: Record<string, unknown> = {}) => ({
+  side: "sell", ticker: "AAA", company_name: "에이 회사", quantity: "10", memo: { reason: "다른 곳에 쓸 돈" }, ...over,
+});
+export async function submit(u: User, draft: object, id: string = randomUUID()): Promise<string> {
+  await rpc(u.db, "save_draft", { p_id: id, p_draft: draft });
+  await rpc(u.db, "submit_proposal", { p_id: id });
+  return id;
+}
+export const approve = (u: User, id: string, p_answer = "네, 같은 근거면 결재합니다") =>
+  rpc(u.db, "approve_proposal", { p_id: id, p_answer });
+/** 제출 시각을 과거로 옮긴다. */
+export const ago = (db: Db, id: string, interval: string) => db.admin.query(
+  `update proposals set submitted_at = now() - $2::interval, ready_at = now() - $2::interval + (ready_at - submitted_at) where id = $1`,
+  [id, interval]);
+export async function approved(db: Db, u: User, draft: object): Promise<string> {
+  const id = await submit(u, draft);
+  await ago(db, id, "24 hours");
+  await approve(u, id);
+  return id;
+}
