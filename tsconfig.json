@@ -10,7 +10,7 @@
     "resolveJsonModule": true,
     "isolatedModules": true,
     "jsx": "react-jsx",
-    "types": ["vite/client"]
+    "types": ["vite/client", "node"]
   },
-  "include": ["src", "company.config.ts", "vite.config.ts"]
+  "include": ["src", "tests", "company.config.ts", "vite.config.ts", "vitest.config.ts"]
 }

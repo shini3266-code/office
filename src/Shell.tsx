@@ -1,0 +1,72 @@
+import { useCallback, useEffect, useState } from "react";
+import App from "./App";
+import type { Api } from "./data/api";
+import { errorMessage } from "./data/errors";
+import { useCompany } from "./data/useCompany";
+import Founding from "./pages/Founding";
+import Login from "./pages/Login";
+import Rulebook from "./pages/Rulebook";
+import { ErrorNote, useNow } from "./ui";
+
+const TABS = [["office", "🏢", "오피스"], ["approvals", "🖋️", "결재실"], ["rules", "📕", "사규집"], ["trades", "📒", "매매 기록"], ["capital", "💰", "자본금"]] as const;
+type Tab = (typeof TABS)[number][0];
+
+const fromHash = (): Tab => TABS.find(([id]) => `#${id}` === location.hash)?.[0] ?? "office";
+
+export default function Shell({ api }: { api: Api }) {
+  const [signedIn, setSignedIn] = useState<boolean>();
+  const [startError, setStartError] = useState("");
+  const [tab, setTab] = useState<Tab>(fromHash);
+  const [toastText, setToastText] = useState("");
+  const { data, error, refresh } = useCompany(api, signedIn === true);
+  const now = useNow();
+
+  useEffect(() => {
+    api.isSignedIn().then(setSignedIn, (e) => setStartError(errorMessage(e)));
+    return api.onSignedOut(() => setSignedIn(false));
+  }, [api]);
+  useEffect(() => {
+    const onHash = () => { setTab(fromHash()); window.scrollTo?.(0, 0); };
+    window.addEventListener("hashchange", onHash);
+    return () => window.removeEventListener("hashchange", onHash);
+  }, []);
+  const toast = useCallback((message: string) => setToastText(message), []);
+  useEffect(() => {
+    if (!toastText) return;
+    const t = setTimeout(() => setToastText(""), 3000);
+    return () => clearTimeout(t);
+  }, [toastText]);
+
+  if (signedIn === false) return <main className="page-shell"><Login api={api} onDone={() => setSignedIn(true)} /></main>;
+  if (data === undefined) {
+    return (
+      <main className="page-shell"><div className="wrap">
+        <ErrorNote text={startError || error} />
+        {startError || error
+          ? <button className="btn" onClick={() => location.reload()}>다시 시도</button>
+          : <p className="lead" role="status">사무실 불을 켜는 중…</p>}
+      </div></main>
+    );
+  }
+  if (data === null || (!data.cashFlows.length && !data.trades.length))
+    return <main className="page-shell"><Founding key={String(data === null)} api={api} founded={data !== null} onDone={async () => { location.hash = "#office"; await refresh(); }} /></main>;
+
+  const ctx = { api, data, refresh, toast };
+  return (
+    <main className="page-shell with-tabs">
+      <div className="wrap">
+        <nav className="tab-bar" aria-label="화면 이동">
+          <b className="company-name">{data.company.name}</b>
+          {TABS.map(([id, icon, label]) => (
+            <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}</a>
+          ))}
+          <button className="link-btn" onClick={() => void api.signOut().then(() => setSignedIn(false), (e) => toast(errorMessage(e)))}>퇴근</button>
+        </nav>
+        <ErrorNote text={error} />
+        {tab === "office" ? <App /> : null}
+        {tab === "rules" ? <Rulebook {...ctx} now={now} /> : null}
+      </div>
+      <div className={`toast ${toastText ? "show" : ""}`} role="status">{toastText}</div>
+    </main>
+  );
+}

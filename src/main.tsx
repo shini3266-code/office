@@ -2,18 +2,18 @@ import { StrictMode } from "react";
 import { createRoot } from "react-dom/client";
 import "./globals.css";
 import "./office.css";
-import App from "./App";
-import { COMPANY } from "../company.config";
+import "./pages.css";
+import { connect } from "./data/supabase";
+import Shell from "./Shell";
 
-document.title = COMPANY.pageTitle;
-document.querySelector('meta[name="description"]')?.remove();
-const meta = document.createElement("meta");
-meta.name = "description";
-meta.content = COMPANY.description;
-document.head.appendChild(meta);
+const api = connect();
 
 createRoot(document.getElementById("root")!).render(
   <StrictMode>
-    <App />
+    {api ? <Shell api={api} /> : (
+      <main className="page-shell"><p className="note error">
+        연결 설정이 없습니다. .env.example을 .env.local로 복사하고 Supabase 주소와 공개용 키를 넣어 주세요.
+      </p></main>
+    )}
   </StrictMode>,
 );
