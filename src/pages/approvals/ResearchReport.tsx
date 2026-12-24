@@ -21,7 +21,7 @@ const Facts = ({ facts }: { facts: ResearchFact[] }) => facts.map((f, i) => <div
 /** 비운 칸은 제목째 숨긴다. */
 function Report({ request: { question, report: r } }: { request: Reported }) {
   return (
-    <div className="ai-review">
+    <div className="ai-review research-report">
       {question ? <p className="note">궁금한 점: {question}</p> : null}
       <Part title="무엇으로 돈을 버나" show={!!r.business.length}><Facts facts={r.business} /></Part>
       <Part title="숫자" show={!!r.numbers.length}>

@@ -152,6 +152,7 @@ a.link-btn { display: inline-flex; min-height: 44px; align-items: center; }
 .research-queue button { flex: none; }
 .research-off { margin: 12px 0 0; }
 .research-fact { margin-bottom: 10px; }
+.research-report h3 { font-weight: 900; }
 .research-fact ~ h3 { margin-top: 18px; }
 .research-numbers { margin: 4px 0; }
 .research-numbers div { display: flex; flex-wrap: wrap; justify-content: space-between; gap: 0 12px; }

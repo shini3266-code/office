@@ -27,6 +27,8 @@ try {
     page.setDefaultTimeout(5_000);
     // 창이 떠오르고 버튼이 움직이는 효과를 기다리지 않는다
     await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "* { transition: none !important } .win { animation: none !important }" }))));
+    // 웹 글꼴은 인터넷이 막힌 곳에서도 확인할 수 있게 받지 않는다
+    await page.route("https://fonts.googleapis.com/**", (route) => route.fulfill({ contentType: "text/css", body: "" }));
     page.on("pageerror", (e) => problems.push(String(e)));
     // 400은 일부러 낸 오류(틀린 비밀번호, 사유 빠진 사고 기록)다
     page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !m.text().includes("status of 400")) problems.push(m.text()); });
@@ -223,14 +225,14 @@ try {
   await see(phone, "정원 저장");
   await checkLayout(phone, "phone", "rooms");
 
-  // ── AI 심사역: 출입증, 반론, 고쳐 쓰기, 지난 반론 ──
+  // ── AI 직원: 출입증, 반론, 고쳐 쓰기, 지난 반론 ──
   await phone.locator('.tab-bar a[href="#rules"]').click();
   await click(phone, "출입증 만들기");
   const pass = await phone.getByLabel("새 출입증").inputValue();
   assert.match(pass, /^[0-9a-f]{64}$/);
   await phone.getByLabel("새 출입증").evaluate((e) => { e.value = "사진에는 남기지 않음"; });
-  await checkLayout(phone, "phone", "reviewer-desk");
-  const reviewer = async (name, body = {}) => {
+  await checkLayout(phone, "phone", "staff-desk");
+  const desk = async (name, body = {}) => {
     const res = await fetch(`${emulator.url}/rest/v1/rpc/${name}`, {
       method: "POST", headers: { apikey: "public-test-key", "content-type": "application/json", "x-reviewer-token": pass }, body: JSON.stringify(body) });
     return { status: res.status, body: await res.json() };
@@ -241,7 +243,7 @@ try {
   await pc.getByRole("button", { name: /제출/ }).click();
   await pc.getByRole("button", { name: /AMZN/ }).click();
   await see(pc, "반대 심사역이 매일 저녁 8시 38분쯤 읽습니다.");
-  const inbox = await reviewer("reviewer_inbox");
+  const inbox = await desk("reviewer_inbox");
   assert.deepEqual(inbox.body.proposals.map((p) => p.ticker), ["AMZN"]);
   const points = [
     { field: "reasons", claim: "이유 1과 2는 지금 잘한다는 말일 뿐이다", detail: "앞으로도 이긴다는 근거가 없다. 경쟁사가 값을 내렸을 때 고객이 남는지 적지 않았다.", sources: [] },
@@ -250,7 +252,7 @@ try {
     { field: "exit_conditions", claim: "매도 조건의 기간이 늦다", detail: "두 분기를 기다리면 최악의 손실로 적은 금액을 넘을 수 있다.", sources: [] },
   ];
   const [read] = inbox.body.proposals;
-  assert.equal((await reviewer("reviewer_file", { p_proposal: read.id, p_submitted_at: read.submitted_at, p_points: points })).status, 200);
+  assert.equal((await desk("reviewer_file", { p_proposal: read.id, p_submitted_at: read.submitted_at, p_points: points })).status, 200);
   await pc.reload();
   await pc.getByRole("button", { name: /AMZN/ }).click();
   await see(pc, points[1].claim);
@@ -271,13 +273,55 @@ try {
   await phone.getByText("지난 반론 1건").click();
   await see(phone, points[1].claim);
   await checkLayout(phone, "phone", "review-past");
+
+  // ── 애널리스트: 조사 맡기기, 자료, 결재서로 이어 쓰기 ──
+  await pc.goto(`${emulator.url}/#approvals`);
+  await pc.reload();
+  await fill(pc, "티커", "cost");
+  await fill(pc, "회사 이름", "코스트코");
+  await fill(pc, "궁금한 점 (선택)", "회원비를 올려도 회원이 안 떠나나?");
+  await click(pc, "조사 맡기기");
+  await pc.getByText(/(오늘|내일) 저녁에 조사합니다/).waitFor();
+  await checkLayout(pc, "pc", "research-desk");
+  await phone.locator('.tab-bar a[href="#approvals"]').click();
+  await phone.reload();
+  await phone.getByText(/(오늘|내일) 저녁에 조사합니다/).waitFor();
+  await checkLayout(phone, "phone", "research-desk");
+  const { body: { requests } } = await desk("analyst_inbox");
+  assert.deepEqual(requests.map((r) => [r.ticker, r.question]), [["COST", "회원비를 올려도 회원이 안 떠나나?"]]);
+  const filing = (name) => [{ title: `${name}, 회사 공시`, url: `https://data.sec.gov/api/xbrl/companyconcept/CIK0000909832/us-gaap/${name}.json`, opened: true }];
+  const news = [{ title: "회원비 인상을 다룬 기사, 2026년 9월", url: "https://news.example.com/a", opened: false }];
+  const report = {
+    business: [{ text: "회원비를 받고 창고형 매장에서 물건을 싸게 판다. 이익의 큰 몫이 회원비에서 나온다.", sources: news }],
+    numbers: [["매출", "2025 회계연도 (2025-08-31까지)", "2,752억 달러", "Revenues"], ["매출", "2026 회계연도 (2026-08-30까지)", "2,900억 달러", "Revenues"],
+      ["순이익", "2026 회계연도 (2026-08-30까지)", "85억 달러", "NetIncomeLoss"]].map(([label, period, value, name]) => ({ label, period, value, sources: filing(name) })),
+    events: [{ date: "2026-12-10", text: "분기 실적을 발표했다.", sources: news }],
+    risks: [{ text: "회원이 줄면 이익이 준다고 밝혔다.", sources: news }],
+    answer: [{ text: "지난번 인상 뒤 갱신율은 거의 그대로였다.", sources: news }],
+    missing: ["나라별 회원 갱신율"],
+  };
+  assert.equal((await desk("analyst_file", { p_request: requests[0].id, p_report: report })).status, 200);
+  for (const [page, kind] of [[pc, "pc"], [phone, "phone"]]) {
+    await page.reload();
+    await page.getByRole("button", { name: /자료 도착.*COST/ }).click();
+    await see(page, "나라별 회원 갱신율");
+    await checkLayout(page, kind, "research-report");
+  }
+  await click(phone, "이 종목으로 결재서 쓰기");
+  assert.equal(await phone.getByLabel("티커", { exact: true }).inputValue(), "COST");
+  assert.equal(await phone.getByLabel("사는 이유 1", { exact: true }).inputValue(), "");
+  assert.equal(await phone.evaluate(() => scrollY), 0);
+  await phone.getByText("김서연의 조사 자료").click();
+  await see(phone, "나라별 회원 갱신율");
+  await checkLayout(phone, "phone", "research-in-memo");
+
   await phone.locator('.tab-bar a[href="#rules"]').click();
-  await see(phone, "1 / 10건");
+  for (const name of ["윤규아 반대 심사역", "김서연 애널리스트"]) await phone.getByRole("group", { name }).getByText("1 / 10건").waitFor();
   assert.equal(await phone.getByLabel("새 출입증").count(), 0);
   await click(phone, "출입증 없애기");
   await click(phone, "정말 없애기");
   await see(phone, "출근 전");
-  const blocked = await reviewer("reviewer_inbox");
+  const blocked = await desk("reviewer_inbox");
   assert.deepEqual([blocked.status, blocked.body.message], [400, "invalid_pass"]);
 
   await phone.locator('.tab-bar a[href="#capital"]').click();
