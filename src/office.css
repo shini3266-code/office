@@ -128,6 +128,19 @@
   box-shadow: inset 0 0 90px rgba(74, 43, 60, .22);
 }
 
+.world-floor.floor-1 { background-color: #f3e4b8; }
+.world-floor.floor-2 { background-color: #cfe9dc; }
+.world-floor.floor-3 { background-color: #d9d0f2; }
+.hall-rug { position: absolute; border: 2px solid var(--ink); border-radius: 6px; background: repeating-linear-gradient(90deg, #ffb9d9 0 18px, #ffd9ea 18px 36px); opacity: .75; }
+.garden { position: absolute; shape-rendering: crispEdges; }
+.garden-lawn { position: absolute; border-radius: 6px; background: #cdeec2; }
+.confetti { position: absolute; z-index: 400; overflow: hidden; pointer-events: none; }
+.confetti i { position: absolute; top: -12px; width: 8px; height: 8px; background: var(--pink-deep); animation: confettiFall 2.2s linear infinite; }
+.confetti i:nth-child(3n) { background: #ffd83d; }
+.confetti i:nth-child(3n + 1) { background: #4bd6a4; }
+@keyframes confettiFall { to { transform: translateY(240px) rotate(360deg); } }
+@media (prefers-reduced-motion: reduce) { .confetti { display: none; } }
+
 .rm {
   position: absolute;
   border: 2px solid var(--ink);

@@ -77,4 +77,16 @@ export const STAFF_LIST: StaffEntry[] = [
     thoughts: ["대표님이 결정할 것만 추려요.", "없는 일은 만들지 않아요."] },
   { dept: "secretary", rank: "member", name: "홍보람", role: "일정 담당", colors: ["#334a3a", "#ffe6f2", "#fff3b0"],
     thoughts: ["주말에는 30분만 정리해요.", "아무것도 안 사는 달도 정상이에요."] },
+
+  // 아래 다섯 명은 방을 열면 들어온다.
+  { dept: "brand", rank: "lead", name: "문하람", role: "기록 담당", colors: ["#4b3a2f", "#e7ddff", "#fff3b0"],
+    thoughts: ["지난 기록이 제일 좋은 선생님이에요.", "종목 이름으로 찾아보세요."] },
+  { dept: "strategy2", rank: "lead", name: "배시온", role: "교육 담당", colors: ["#2f2a3d", "#b8f0dd", "#ff8fc0"],
+    thoughts: ["같은 실수를 세어 보면 보여요.", "계획대로 한 날도 적어 둬요."] },
+  { dept: "reels", rank: "lead", name: "임다온", role: "역사 담당", colors: ["#6b3d34", "#ffd1e5", "#c9b8ff"],
+    thoughts: ["천천히 자란 회사가 오래가요.", "창업한 날을 기억하시죠?"] },
+  { dept: "carousel", rank: "lead", name: "서이든", role: "편지 담당", colors: ["#3a2a20", "#fff3b0", "#b8f0dd"],
+    thoughts: ["봉한 편지는 저도 안 읽어요.", "1년은 생각보다 금방이에요."] },
+  { dept: "partner", rank: "lead", name: "한봄", role: "정원 담당", colors: ["#7a453c", "#b8f0dd", "#fff3b0"],
+    thoughts: ["물은 조금씩, 자주요.", "급할 땐 정원 한 바퀴 도세요."] },
 ];

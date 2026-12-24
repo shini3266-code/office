@@ -2,8 +2,9 @@ import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
 import { UNLOCKABLE } from "../../company.config";
-import { answer, briefing, deptReport, officeEvents, roomLights } from "../../src/office/briefing";
-import { companyData, position, proposal, tradeRow } from "./setup";
+import { answer, briefing, celebrations, deptReport, isOpen, meetingLines, officeEvents, roomLights } from "../../src/office/briefing";
+import type { CompanyData, GrowthStatus, RoomId } from "../../src/data/types";
+import { closing, companyData, growthData, growthStatus, position, promotion, proposal, tradeRow } from "./setup";
 
 const NOW = new Date("2026-12-25T00:00:00Z");
 const status = (over = {}) => ({ ...companyData().status, ...over });
@@ -84,4 +85,72 @@ test("화면과 설정에 예전 콘텐츠 회사 문구가 없다", () => {
     const bad = readFileSync(f, "utf8").split("\n").filter((line) => words.test(line) && !line.includes("godseng"));
     expect([f, bad]).toEqual([f, []]);
   }
+});
+
+const grown = (st: Partial<GrowthStatus>, growth: Partial<CompanyData["growth"]> = {}) =>
+  companyData({ growth: growthData({ status: growthStatus(st), ...growth }) });
+const JAN = new Date("2027-01-05T06:00:00Z");
+const review = (trade_id: number, tag: "too_big" | "sold_early") =>
+  ({ trade_id, premise: "yes" as const, followed_plan: true, tag, lesson: "작게 산다", created_at: "2027-01-05T00:00:00Z" });
+
+test("결산할 달이 있으면 비서실 브리핑에 마감일과 함께 나온다", () => {
+  expect(briefing(grown({ closable_month: "2026-12-01" }), JAN)).toEqual(["12월 결산을 할 수 있습니다. 1월 31일까지입니다."]);
+  expect(briefing(grown({ closable_month: "2027-01-01" }), JAN)).toEqual(["1월 결산을 할 수 있습니다. 2월 28일까지입니다."]);
+  expect(roomLights(grown({ closable_month: "2026-12-01" }), JAN).secretary).toBe("할 일");
+});
+
+test("쓰지 않은 복기와 재발 방지책 수를 감사실이 말한다", () => {
+  const data = grown({ to_review: [1, 2], to_follow_up: [3] });
+  expect(deptReport("review", data, JAN)).toContain("남은 일은 복기 2건, 재발 방지책 1건입니다.");
+  expect(roomLights(data, JAN).review).toBe("할 일");
+  expect(deptReport("review", companyData(), JAN)).toBe("사고 기록은 없습니다.");
+});
+
+test("이사회를 열 수 있거나 방을 고를 수 있으면 비서실이 알린다", () => {
+  expect(briefing(grown({ board_quarter: "2027-01-01", open_promotion_id: 3 }), JAN)).toEqual([
+    "승진했습니다. 새로 열 방을 골라 주세요.", "2027년 1분기 이사회를 열 수 있습니다."]);
+});
+
+test("새 방의 보고는 기록에 있는 것만 말한다", () => {
+  const rooms: RoomId[] = ["brand", "strategy2", "reels", "carousel", "partner"];
+  const empty = grown({ rooms });
+  expect(rooms.map((r) => deptReport(r, empty, JAN))).toEqual([
+    "아직 보관한 기록이 없습니다.", "아직 복기가 없습니다.", "연표에 적힌 일은 1건입니다. 가장 최근은 “나무투자 창업”입니다.",
+    "맡아 둔 편지가 없습니다.", "정원은 아직 비어 있습니다."]);
+  const letter = { id: 1, quarter: "2027-01-01", body: "비밀 이야기", written_at: "2027-01-02T00:00:00Z", opens_at: "2028-01-02T00:00:00Z" };
+  const full = grown({ rooms, garden: { cat: "cheese", decor: ["tree", "pond"] } }, {
+    closings: [closing()], tradeReviews: [review(1, "too_big"), review(2, "too_big"), review(3, "sold_early")],
+    letters: [letter, { ...letter, id: 2, opens_at: "2027-01-03T00:00:00Z" }] });
+  expect(deptReport("brand", full, JAN)).toBe("보관한 기록은 결산 1건, 복기 3건입니다.");
+  expect(deptReport("strategy2", full, JAN)).toBe("가장 자주 적은 교훈은 “비중이 컸다”입니다. 모두 2번입니다.");
+  expect(deptReport("carousel", full, JAN)).toBe("봉한 편지 1통, 열린 편지 1통이 있습니다. 다음 편지는 2028년 1월 2일에 열립니다.");
+  expect(deptReport("partner", full, JAN)).toBe("정원에 있는 것: 치즈 고양이, 나무, 연못.");
+});
+
+test("닫힌 방은 회의에 부르지 않고 질문에도 답하지 않는다", () => {
+  const data = companyData();
+  expect(isOpen("strategy2", data)).toBe(false);
+  expect(isOpen("ops", data)).toBe(true);
+  expect(meetingLines(data, JAN).map(([id]) => id)).toEqual(["research", "strategy1", "qa", "finance", "review", "ops"]);
+  expect(answer("교육실 보고해 주세요", data, JAN)).toEqual({ deptId: "secretary", text: "교육실은 아직 열지 않았습니다. 승진하면 열 수 있습니다." });
+  const open = grown({ rooms: ["strategy2"] });
+  expect(roomLights(open, JAN).strategy2).toBe("평온");
+  expect(answer("교육실 보고해 주세요", open, JAN)).toEqual({ deptId: "strategy2", text: "아직 복기가 없습니다." });
+  expect(meetingLines(open, JAN).map(([id]) => id)).toContain("strategy2");
+});
+
+test("방을 다 열어도 회의에서 기존 여섯 방이 빠지지 않는다", () => {
+  const data = grown({ rooms: ["partner", "carousel", "reels", "brand", "strategy2"] });
+  expect(meetingLines(data, JAN).map(([id]) => id).slice(0, 8)).toEqual(expect.arrayContaining(["research", "strategy1", "qa", "finance", "review", "ops"]));
+});
+
+test("축하는 하루 안에 생긴 승진과 건물 승급에만 한다", () => {
+  const promotions = [promotion({ id: 2, source: "board" }), promotion({ earned_at: "2026-10-01T00:00:00Z" })];
+  const closings = [closing({ id: 3, building: 1 }), closing({ id: 2, month: "2026-11-01", building: 0, closed_at: "2026-12-02T00:00:00Z" })];
+  const data = grown({}, { promotions, closings });
+  expect(celebrations(data, JAN)).toEqual([
+    { key: "building:3", text: "회사가 사무실로 이사했습니다!" }, { key: "promotion:2", text: "책임 대표로 승진하셨습니다!" }]);
+  expect(celebrations(data, new Date("2027-01-06T00:00:01Z"))).toEqual([]);
+  expect(celebrations(grown({}, { closings: [closing({ id: 4, building: 1 }), closing({ building: 1, month: "2026-11-01", closed_at: "2026-12-02T00:00:00Z" })] }), JAN)).toEqual([]);
+  expect(celebrations(companyData({ trades: [tradeRow({ created_at: JAN.toISOString() })], status: status({ equity: "999999.00" }) }), JAN)).toEqual([]);
 });

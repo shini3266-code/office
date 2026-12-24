@@ -1,6 +1,8 @@
 
 import { memo, useCallback, useEffect, useMemo, useRef, useState } from "react";
+import type { Garden as GardenData } from "../data/types";
 import type { Light } from "../office/briefing";
+import Garden from "./Garden";
 import type { Agent, Company, Snapshot } from "./sim";
 import {
   CEO_ROOM,
@@ -19,10 +21,17 @@ type Props = {
   engine: Company;
   snap: Snapshot;
   lights: Record<string, Light>;
+  /** 0 원룸 ~ 3 사옥. 바닥과 복도 장식만 바뀌고 방 배치는 그대로다. */
+  building: number;
+  garden: GardenData;
+  openRooms: string[];
   selectedId: string | null;
   follow: boolean;
   onSelect: (agent: Agent) => void;
 };
+
+/** 건물이 커질 때마다 카펫을 하나씩 까는 복도 */
+const HALLS = [14.5, 28.5, 42.5];
 
 type Cam = { x: number; y: number; scale: number };
 
@@ -105,7 +114,7 @@ const PropLayer = memo(function PropLayer() {
   );
 });
 
-export default function OfficeWorld({ engine, snap, lights, selectedId, follow, onSelect }: Props) {
+export default function OfficeWorld({ engine, snap, lights, building, garden, openRooms, selectedId, follow, onSelect }: Props) {
   const viewportRef = useRef<HTMLDivElement>(null);
   const stageRef = useRef<HTMLDivElement>(null);
   const agentRefs = useRef(new Map<string, HTMLDivElement>());
@@ -120,11 +129,12 @@ export default function OfficeWorld({ engine, snap, lights, selectedId, follow, 
   }, [selectedId]);
 
   const hotRoom = useMemo(() => {
+    if (snap.celebrating) return CEO_ROOM.id;
     if (snap.spotlight) return snap.spotlight; // 대표 지시로 질문을 받은 방 우선
     if (snap.meetingTitle) return MEETING_ROOM.id;
     if (snap.reporting) return CEO_ROOM.id; // 팀장이 대표실로 보고하러 오는 중
     return null;
-  }, [snap.spotlight, snap.meetingTitle, snap.reporting]);
+  }, [snap.celebrating, snap.spotlight, snap.meetingTitle, snap.reporting]);
 
   /** 카메라가 비출 지점 — 지목된 방 > 회의실 > 대표실(보고) */
   const focus = useMemo(() => {
@@ -259,7 +269,10 @@ export default function OfficeWorld({ engine, snap, lights, selectedId, follow, 
         onPointerLeave={onPointerUp}
       >
         <div className="world-stage" ref={stageRef} style={{ width: WORLD_W, height: WORLD_H }}>
-          <div className="world-floor" />
+          <div className={`world-floor floor-${building}`} />
+          {HALLS.slice(0, building).map((y) => (
+            <div key={y} className="hall-rug" style={{ left: 3 * TILE, top: y * TILE, width: 68 * TILE, height: 2 * TILE }} />
+          ))}
 
           {ROOMS.map((room) => {
             const status = lights[room.id];
@@ -278,7 +291,7 @@ export default function OfficeWorld({ engine, snap, lights, selectedId, follow, 
               >
                 <span className="rm-head">
                   <b>
-                    {room.icon} {room.name}
+                    {status === "공실" ? "🔒" : room.icon} {room.name}
                   </b>
                   {status ? <i className={`rm-dot ${LIGHT_CLASS[status]}`} title={status} /> : null}
                 </span>
@@ -295,6 +308,12 @@ export default function OfficeWorld({ engine, snap, lights, selectedId, follow, 
           })}
 
           <PropLayer />
+          {openRooms.includes("partner") ? <Garden garden={garden} /> : null}
+          {snap.celebrating ? (
+            <div className="confetti" aria-hidden="true" style={{ left: CEO_ROOM.x * TILE, top: CEO_ROOM.y * TILE, width: CEO_ROOM.w * TILE, height: CEO_ROOM.h * TILE }}>
+              {Array.from({ length: 24 }, (_, i) => <i key={i} style={{ left: `${(i * 37) % 100}%`, animationDelay: `${(i % 8) * 0.18}s` }} />)}
+            </div>
+          ) : null}
           <AgentLayer agents={engine.agents} register={register} onPick={onPick} />
         </div>
 

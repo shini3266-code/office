@@ -1,6 +1,6 @@
 // 성장 기록의 이름과 표시용 계산. 점수, 승급, 승진은 서버가 판정한다.
 import { DEPARTMENTS, UNLOCKABLE } from "../../company.config";
-import type { CompanyData, GrowthStatus, LessonTag, MonthClosing, RoomId, TradeReview } from "./types";
+import type { Cat, CompanyData, Decor, GrowthStatus, LessonTag, MonthClosing, RoomId, TradeReview } from "./types";
 
 export const RANKS = ["수습 대표", "대표", "책임 대표", "수석 대표", "총괄 대표", "회장"];
 export const BUILDINGS = ["원룸", "사무실", "한 층", "사옥"];
@@ -12,9 +12,12 @@ export const LESSONS: Record<LessonTag, string> = {
   reacted_to_news: "뉴스나 분위기에 휩쓸렸다",
   as_planned: "계획대로 했다",
 };
+export const CATS: Record<Cat, string> = { none: "없음", cheese: "치즈", black: "까망", calico: "삼색" };
+export const DECOR: Record<Decor, string> = { tree: "나무", bench: "벤치", light: "전구", pond: "연못" };
 export const ROOM_IDS = UNLOCKABLE as RoomId[];
 export const roomInfo = (id: RoomId) => DEPARTMENTS.find((d) => d.id === id)!;
 export const TO_BUILDING = ["원룸으로", "사무실로", "한 층으로", "사옥으로"];
+export const toRank = (rank: number) => `${RANKS[rank]}${rank === 5 ? "으로" : "로"}`;
 const OPENED: Record<RoomId, string> = {
   brand: "기록 보관실을", strategy2: "교육실을", reels: "역사관을", carousel: "서한실을", partner: "옥상 정원을",
 };
@@ -50,7 +53,7 @@ export function timeline({ company, growth }: CompanyData): { at: string; icon: 
   return [
     { at: company.founded_at, icon: "🌱", text: `${company.name} 창업` },
     ...oldest.filter((c, i) => c.building > (oldest[i - 1]?.building ?? 0)).map((c) => ({ at: c.closed_at, icon: "🏢", text: `${TO_BUILDING[c.building]} 이사` })),
-    ...byTime.map((p, i) => ({ at: p.earned_at, icon: "🎖️", text: `${RANKS[i + 1]}${i + 1 === 5 ? "으" : ""}로 승진` })),
+    ...byTime.map((p, i) => ({ at: p.earned_at, icon: "🎖️", text: `${toRank(i + 1)} 승진` })),
     ...byTime.flatMap((p) => (p.room_id && p.opened_at ? [{ at: p.opened_at, icon: "🔑", text: `${OPENED[p.room_id]} 열었습니다` }] : [])),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
 }

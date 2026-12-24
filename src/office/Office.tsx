@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { DEPARTMENTS, UNLOCKABLE } from "../../company.config";
+import { DEPARTMENTS } from "../../company.config";
 import { drawdown, usd } from "../data/format";
 import type { CompanyData } from "../data/types";
 import OfficeWorld from "../game/OfficeWorld";
@@ -8,9 +8,8 @@ import { DEPT_LEAD } from "../game/staff";
 import { displayState } from "../pages/approvals/state";
 import { Win } from "../ui";
 import GrowthCard from "./GrowthCard";
-import { answer, briefing, deptReport, officeEvents, roomLights } from "./briefing";
+import { answer, briefing, celebrations, meetingLines, officeEvents, roomLights } from "./briefing";
 
-const STAFFED = DEPARTMENTS.filter((d) => !UNLOCKABLE.includes(d.id));
 const QUICK = ["현황 보고", "승인 대기", "현금", "사고 기록", "회의 소집"];
 
 export default function Office({ engine, data, now }: { engine: Company; data: CompanyData; now: Date }) {
@@ -37,14 +36,19 @@ export default function Office({ engine, data, now }: { engine: Company; data: C
     return () => cancelAnimationFrame(raf);
   }, [engine]);
 
-  useEffect(() => { officeEvents(data, now).forEach((e) => engine.announce(e)); }, [engine, data, now]);
+  const { rooms, building, garden } = data.growth.status;
+  useEffect(() => {
+    engine.hire(rooms);
+    celebrations(data, now).forEach((c) => engine.celebrate(c.key, c.text));
+    officeEvents(data, now).forEach((e) => engine.announce(e));
+  }, [engine, data, now, rooms]);
 
   const ask = (question: string) => {
     const text = question.trim();
     if (!text) return;
     if (/회의|소집|모여/.test(text)) {
       engine.talk(text, "secretary", "팀장들을 회의실로 모으겠습니다. 한 줄씩 보고드릴게요.");
-      engine.convene(STAFFED.filter((d) => d.id !== "secretary").map((d) => [d.id, deptReport(d.id, data, now)]));
+      engine.convene(meetingLines(data, now));
       return;
     }
     if (/집중 해제|휴식|쉬어/.test(text) || /집중|자리로/.test(text)) {
@@ -74,7 +78,7 @@ export default function Office({ engine, data, now }: { engine: Company; data: C
       <GrowthCard data={data} now={now} />
       <section className="live-grid">
         <div className="stack office-main">
-          <OfficeWorld engine={engine} snap={snap} lights={lights} selectedId={selectedId} follow={follow} onSelect={(a) => setSelectedId(a.id)} />
+          <OfficeWorld engine={engine} snap={snap} lights={lights} building={building} garden={garden} openRooms={rooms} selectedId={selectedId} follow={follow} onSelect={(a) => setSelectedId(a.id)} />
           <div className="btn-row office-tools">
             <span className="mini-badge lav">서울 {snap.clock}</span>
             <button className="btn btn-ghost" onClick={() => { engine.togglePause(); setSnap(engine.snapshot()); }}>{snap.paused ? "▶ 움직이기" : "⏸ 멈추기"}</button>

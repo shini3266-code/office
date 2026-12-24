@@ -65,7 +65,7 @@ export const STAFF: StaffSeed[] = STAFF_LIST.map((s) =>
   make(s.dept, s.rank, s.name, s.role, s.colors, s.thoughts),
 );
 
-/** 공실에는 팀장이 없다. */
+/** 열지 않은 방의 팀장도 들어 있다. 실제로 있는지는 Company.agentById로 확인한다. */
 export const DEPT_LEAD: Record<string, StaffSeed> = Object.fromEntries(
   STAFF.filter((s) => s.rank === "lead").map((s) => [s.deptId, s]),
 );

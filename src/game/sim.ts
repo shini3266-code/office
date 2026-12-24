@@ -3,8 +3,9 @@
 // 이 파일은 표현만 맡는다. 없는 일을 지어내지 않는다.
 
 import { findPath } from "./pathfinding";
+import { UNLOCKABLE } from "../../company.config";
 import { CEO, DEPT_LEAD, STAFF, type StaffSeed } from "./staff";
-import { CEO_REPORT_SPOT, CEO_SEAT, COLS, DEPT_ROOMS, LOUNGE_ROOM, MEETING_SEATS, roomOf, type Pt } from "./world";
+import { CEO_REPORT_SPOT, CEO_SEAT, COLS, DEPT_ROOMS, LOUNGE_ROOM, MEETING_SEATS, PARTY_SPOTS, roomOf, type Pt } from "./world";
 
 export type AgentStatus = "근무 중" | "이동 중" | "회의 중" | "보고 중" | "휴식";
 export type Anim = "idle" | "walk" | "type" | "talk" | "sit";
@@ -70,6 +71,8 @@ export type Snapshot = {
   focusMode: boolean;
   spotlight: string | null;
   reporting: string | null;
+  /** 축하하는 동안 그 이유 */
+  celebrating: string | null;
 };
 
 function rand<T>(arr: T[]): T {
@@ -86,6 +89,7 @@ export class Company {
   private seq = 0;
   private meetingTitle: string | null = null;
   private reporting: string | null = null;
+  private celebrating: string | null = null;
   private spotlight: string | null = null;
   private spotlightUntil = 0;
   private elapsed = 0;
@@ -100,11 +104,13 @@ export class Company {
   private locked = new Set<string>();
 
   constructor() {
-    for (const room of DEPT_ROOMS) {
-      const crew = STAFF.filter((s) => s.deptId === room.id);
-      crew.forEach((seed, i) => this.spawn(seed, room.desks[i % room.desks.length].seat, "up"));
-    }
+    for (const room of DEPT_ROOMS) if (!UNLOCKABLE.includes(room.id)) this.fill(room.id);
     this.spawn(CEO, CEO_SEAT, "down");
+  }
+
+  private fill(deptId: string) {
+    const { desks } = roomOf(deptId);
+    STAFF.filter((s) => s.deptId === deptId).forEach((seed, i) => this.spawn(seed, desks[i % desks.length].seat, "up"));
   }
 
   private spawn(seed: StaffSeed, home: Pt, facing: Facing) {
@@ -113,11 +119,23 @@ export class Company {
       path: [], pathIdx: 0, queue: [], current: null, timer: 0,
       speech: null, speechKind: "talk", speechFor: 0, idleFor: Math.random() * 8, jitter: (Math.random() - 0.5) * 0.28,
     };
-    this.agents.push(agent);
+    this.agents = [...this.agents, agent]; // 새 목록이어야 화면이 새 직원을 그린다
     this.agentById.set(agent.id, agent);
   }
 
   // ── 바깥에서 부르는 것 ───────────────────────────────────
+  /** 연 방에 직원을 들인다. 이미 있으면 아무 일도 없다. */
+  hire(rooms: string[]) {
+    for (const id of rooms) if (!this.agentById.has(DEPT_LEAD[id].id)) this.fill(id);
+  }
+
+  /** 팀장들이 대표실에 모여 축하한다. 무엇을 축하할지는 briefing.ts가 정한다. */
+  celebrate(key: string, text: string) {
+    if (this.announced.has(key)) return;
+    this.announced.add(key);
+    this.scenes.push(this.partyScene(text));
+  }
+
   /** 담당 팀장이 대표실로 와서 보고한다. */
   announce(event: OfficeEvent) {
     if (this.announced.has(event.key)) return;
@@ -184,6 +202,32 @@ export class Company {
     this.sitAtDesk(lead);
     yield this.allFree([lead]);
     this.unlock([lead]);
+  }
+
+  private *partyScene(text: string): Scene {
+    const crew = this.agents.filter((a) => a.rank === "lead").slice(0, PARTY_SPOTS.length);
+    const host = this.lead("secretary");
+    this.lock(crew);
+    this.celebrating = text;
+    this.pushLog("🎉", text, "yellow");
+    crew.forEach((agent, i) => {
+      this.stand(agent);
+      this.goto(agent, PARTY_SPOTS[i]);
+      this.enqueue(agent, { k: "face", dir: "up" });
+    });
+    yield this.allFree(crew);
+    for (const agent of crew) {
+      agent.anim = "talk";
+      this.say(agent, agent === host ? text : "축하드려요!", 5);
+    }
+    yield 5.2;
+    this.celebrating = null;
+    for (const agent of crew) {
+      this.stand(agent);
+      this.sitAtDesk(agent);
+    }
+    yield this.allFree(crew);
+    this.unlock(crew);
   }
 
   private *meetingScene(lines: [string, string][]): Scene {
@@ -475,7 +519,7 @@ export class Company {
   snapshot(): Snapshot {
     return {
       clock: this.clockText(), paused: this.paused, log: [...this.log], meetingTitle: this.meetingTitle,
-      chat: [...this.chat], focusMode: this.focusMode, spotlight: this.spotlight, reporting: this.reporting,
+      chat: [...this.chat], focusMode: this.focusMode, spotlight: this.spotlight, reporting: this.reporting, celebrating: this.celebrating,
     };
   }
 }

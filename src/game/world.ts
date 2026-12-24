@@ -160,6 +160,8 @@ export const MEETING_SEATS: Pt[] = [
 
 /** 대표 책상 앞 보고 위치 */
 export const CEO_REPORT_SPOT: Pt = { x: 11, y: 9 };
+/** 축하할 때 팀장들이 서는 자리 */
+export const PARTY_SPOTS: Pt[] = [9, 11].flatMap((y) => [10, 12, 8, 14, 6, 16].map((x) => ({ x, y })));
 export const CEO_SEAT: Pt = { x: 11, y: 5 };
 /** 출입구 (출근·퇴근) */
 export const ENTRANCE: Pt = { x: 36, y: 57 };

@@ -1,12 +1,9 @@
 import { useState, type ReactNode } from "react";
-import { closingPoints, LESSONS, lessonRanking, monthName, quarterOf, roomInfo, ROOM_IDS, timeline } from "../../data/growth";
+import { CATS, closingPoints, DECOR, LESSONS, lessonRanking, monthName, quarterOf, roomInfo, ROOM_IDS, timeline } from "../../data/growth";
 import { seoulDate, seoulDay } from "../../data/time";
 import type { Cat, Decor, RoomId } from "../../data/types";
 import { ErrorNote, Field, Select, TextArea, useAction, Win } from "../../ui";
 import type { PageProps } from "./GrowthPage";
-
-const CATS: Record<Cat, string> = { none: "없음", cheese: "치즈", black: "까망", calico: "삼색" };
-const DECOR: Record<Decor, string> = { tree: "나무", bench: "벤치", light: "전구", pond: "연못" };
 
 function Archive({ data }: PageProps) {
   const [word, setWord] = useState("");
