@@ -7,7 +7,7 @@ const MESSAGES: Record<string, string | ((d: Detail) => string)> = {
   no_company: "아직 창업하지 않았습니다. 회사부터 만들어 주세요.",
   already_founded: "이미 창업한 회사가 있습니다. 새로고침해 주세요.",
   invalid_input: (d) => `${FIELDS[d.field] ?? "입력한 값"}을(를) 다시 확인해 주세요.`,
-  rules_window_closed: "사규는 분기 첫 7일(1·4·7·10월 1~7일)에만 고칠 수 있습니다.",
+  rules_window_closed: "사규와 건물 목표는 분기 첫 7일(1·4·7·10월 1~7일)에만 고칠 수 있습니다.",
   incomplete: (d) => (d.fields?.length ? `빈칸이 있습니다: ${d.fields.map((f: string) => FIELDS[f] ?? f).join(", ")}` : "빈칸이 있습니다."),
   over_position_limit: (d) => (d.weight_pct
     ? `승인하면 비중이 ${d.weight_pct}%입니다. 사규 한도는 ${d.limit_pct}%이고, 지금 신청할 수 있는 금액은 ${usd(d.max_amount)}까지입니다.`
@@ -20,10 +20,18 @@ const MESSAGES: Record<string, string | ((d: Detail) => string)> = {
   wrong_status: "그 사이 상태가 바뀌어 처리할 수 없습니다. 새로고침한 뒤 확인해 주세요.",
   holding_memo_required: (d) => `${d.ticker ?? "이 종목"}은(는) 보유 이유와 매도 조건이 없습니다. 자본금 화면에서 먼저 적어 주세요.`,
   cash_record_missing: (d) => `기록된 현금보다 ${d.short ? `${usd(d.short)} ` : ""}많이 샀습니다. 입금이나 환전을 먼저 기록해 주세요.`,
+  goals_required: "건물 목표를 먼저 정해 주세요.",
+  goals_order: "목표는 지금 순자산보다 크고, 사무실 < 한 층 < 사옥 순서로 커야 합니다. 이미 이룬 목표는 바꿀 수 없습니다.",
+  closing_window: "지금은 이 달을 결산할 수 없습니다. 지난달만 이번 달 말일까지 결산할 수 있습니다.",
+  board_not_ready: "아직 이사회를 열 수 없습니다. 분기 마지막 달을 결산하면 다음 분기 말까지 열 수 있습니다.",
+  room_locked: "아직 열지 않은 방입니다. 승진하면 방을 열 수 있습니다.",
   has_later_records: "뒤에 이어진 기록이 있어 처리할 수 없습니다. 나중 기록부터 취소해 주세요.",
 };
 
 const FIELDS: Record<string, string> = {
+  office: "사무실 목표", floor: "한 층 목표", hq: "사옥 목표", trade: "매매", premise: "산 근거", followed_plan: "매도 조건", tag: "교훈 종류",
+  lesson: "다음에 바꿀 점", prevention: "재발 방지책", cash: "현금", holdings: "종목별 수량", mismatch_note: "다른 이유", note: "한 줄 기록",
+  room: "방", garden: "정원",
   name: "회사 이름", ticker: "티커", company_name: "회사 이름", quantity: "수량", price: "단가", fee: "수수료", tax: "세금",
   fx_rate: "환율", rate: "환율", usd_amount: "금액", krw_amount: "원화 금액", fee_usd: "환전 수수료", occurred_on: "날짜",
   date: "날짜", trade_date: "체결일", price_date: "현재가 날짜", avg_cost: "평균 단가", ratio: "분할 비율", reason: "이유",

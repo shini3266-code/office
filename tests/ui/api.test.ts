@@ -36,6 +36,15 @@ test("API가 부르는 이름과 인자가 DB 함수와 일치하고, 열린 함
   await api.recordInherited([], "r");
   await api.recordSplit({ ticker: "A", newShares: 2, oldShares: 1, price: "1", date: "2026-12-24" }, "r");
   await api.cancelTrade(1, "x");
+  await api.growthStatus();
+  await api.setBuildingGoals({ office: "1", floor: "2", hq: "3" });
+  await api.saveTradeReview(1, { premise: "yes", followed_plan: true, tag: "as_planned", lesson: "x" });
+  await api.saveAccidentFollowup(1, "x");
+  await api.closeMonth("2026-12-01", { cash: "1", holdings: [], note: "x" });
+  await api.holdBoard("2027-01-01");
+  await api.openRoom(1, "brand");
+  await api.writeLetter("x");
+  await api.saveGarden({ cat: "none", decor: [] });
 
   const { rows } = await db.admin.query(
     `select p.proname as name, coalesce(p.proargnames, '{}') as args from pg_proc p join pg_namespace n on n.oid = p.pronamespace
@@ -104,4 +113,22 @@ test("화면의 빈칸 판정이 서버와 같다", async () => {
     const { rows } = await db.admin.query("select _missing($1) as m", [JSON.stringify(d)]);
     expect(missingFields(d)).toEqual(rows[0].m);
   }
+});
+
+test("불러올 때 성장 기록을 함께 읽고 최근 것부터 보여준다", async () => {
+  const rows: Record<string, unknown[]> = {
+    companies: [{ name: "나무투자", founded_at: "2026-12-01T00:00:00Z" }],
+    month_closings: [{ id: 1, month: "2026-12-01" }, { id: 2, month: "2027-01-01" }],
+    promotions: [{ id: 3 }], trade_reviews: [{ trade_id: 1 }], accident_followups: [{ trade_id: 2 }], board_meetings: [{ id: 5 }], letters: [{ id: 6 }],
+  };
+  const from = (table: string) => {
+    const q: any = { select: () => q, order: () => q, range: () => q, then: (ok: (v: unknown) => unknown) => ok({ data: rows[table] ?? [], error: null }) };
+    return q;
+  };
+  const rpc = vi.fn(async (name: string) => ({ data: { from: name }, error: null }));
+  const data = await createSupabaseApi({ from, rpc } as never).load();
+  expect(data!.growth).toEqual({
+    status: { from: "growth_status" }, closings: [rows.month_closings[1], rows.month_closings[0]], promotions: rows.promotions,
+    tradeReviews: rows.trade_reviews, followups: rows.accident_followups, boards: rows.board_meetings, letters: rows.letters,
+  });
 });

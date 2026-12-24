@@ -1,7 +1,7 @@
 import { cleanup } from "@testing-library/react";
 import { afterEach, vi } from "vitest";
 import type { Api } from "../../src/data/api";
-import type { CashFlow, CompanyData, Position, Proposal, Trade } from "../../src/data/types";
+import type { CashFlow, CompanyData, GrowthStatus, MonthClosing, Position, Promotion, Proposal, Trade } from "../../src/data/types";
 
 afterEach(() => { if (typeof window === "undefined") return; cleanup(); localStorage.clear(); sessionStorage.clear(); location.hash = ""; });
 
@@ -26,7 +26,7 @@ export function companyData(over: Partial<CompanyData> = {}): CompanyData {
     status: { cash: "9000.00", available_cash: "9000.00", equity: "10000.00", equity_krw: null, fx_rate: null, fx_date: null,
       nav: "1000.000000", peak: "1000.000000", all_time_peak: "1000.000000", drawdown_pct: "0.00", buy_blocked: false,
       positions: [], exit_conditions: {}, price_entries: [] },
-    proposals: [], trades: [], cashFlows: [], reviews: [], ...over,
+    proposals: [], trades: [], cashFlows: [], reviews: [], growth: growthData(), ...over,
   };
 }
 
@@ -49,4 +49,20 @@ export const tradeRow = (over: Partial<Trade> = {}): Trade => ({
 export const flowRow = (over: Partial<CashFlow> = {}): CashFlow => ({
   id: 1, kind: "deposit", usd_amount: "10000", krw_amount: null, fx_rate: null, fee_usd: null, occurred_on: "2026-12-01",
   corrections: [], request_id: "f1", created_at: "2026-12-01T00:00:00Z", canceled_at: null, cancel_reason: null, ...over,
+});
+
+export const growthStatus = (over: Partial<GrowthStatus> = {}): GrowthStatus => ({
+  goals: { office: "20000", floor: "50000", hq: "100000" }, suggested_goals: null, can_change_goals: false, building: 0,
+  garden: { cat: "none", decor: [] }, equity: "10000.00", net_deposits: "10000.00", closable_month: null, to_review: [], to_follow_up: [],
+  board_quarter: null, rank: 0, open_promotion_id: null, rooms: [], ...over,
+});
+export const growthData = (over: Partial<CompanyData["growth"]> = {}): CompanyData["growth"] => ({
+  status: growthStatus(), closings: [], tradeReviews: [], followups: [], promotions: [], boards: [], letters: [], ...over,
+});
+export const closing = (over: Partial<MonthClosing> = {}): MonthClosing => ({
+  id: 1, month: "2026-12-01", points_close: 40, points_review: 30, points_accident: 30, equity: "10000", cash: "10000", net_deposits: "10000",
+  nav: "1000", building: 0, mismatch_note: null, note: "차분한 한 달", closed_at: "2027-01-05T00:00:00Z", ...over,
+});
+export const promotion = (over: Partial<Promotion> = {}): Promotion => ({
+  id: 1, source: "first_closing", room_id: null, earned_at: "2027-01-05T00:00:00Z", opened_at: null, ...over,
 });

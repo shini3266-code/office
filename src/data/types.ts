@@ -68,6 +68,36 @@ export type HoldingInput = { ticker: string; quantity: string; avg_cost: string;
 export type HoldingMemo = { reasons: string[]; exit_conditions: ExitCondition[] };
 export type DrawdownReview = { id: number; body: string; nav: string; peak: string; created_at: string };
 
+export type Goals = { office: string; floor: string; hq: string };
+/** 새로 여는 방. 사무실 배치의 부서 id를 그대로 쓴다. */
+export type RoomId = "brand" | "strategy2" | "reels" | "carousel" | "partner";
+export type Cat = "none" | "cheese" | "black" | "calico";
+export type Decor = "tree" | "bench" | "light" | "pond";
+export type Garden = { cat: Cat; decor: Decor[] };
+export type GrowthStatus = {
+  goals: Goals | null; suggested_goals: Goals | null; can_change_goals: boolean;
+  /** 0 원룸, 1 사무실, 2 한 층, 3 사옥 */
+  building: number;
+  garden: Garden; equity: string; net_deposits: string;
+  /** 지금 결산할 수 있는 달의 1일 */
+  closable_month: string | null;
+  to_review: number[]; to_follow_up: number[]; board_quarter: string | null;
+  rank: number; open_promotion_id: number | null; rooms: RoomId[];
+};
+export type MonthClosing = {
+  id: number; month: string; points_close: number; points_review: number; points_accident: number;
+  equity: string; cash: string; net_deposits: string; nav: string; building: number;
+  mismatch_note: string | null; note: string; closed_at: string;
+};
+export type ClosingInput = { cash: string; holdings: { ticker: string; quantity: string }[]; mismatch_note?: string; note: string };
+export type LessonTag = "weak_reason" | "sold_early" | "sold_late" | "too_big" | "reacted_to_news" | "as_planned";
+export type TradeReviewInput = { premise: "yes" | "partly" | "no"; followed_plan: boolean; tag: LessonTag; lesson: string };
+export type TradeReview = TradeReviewInput & { trade_id: number; created_at: string };
+export type AccidentFollowup = { trade_id: number; prevention: string; created_at: string };
+export type Promotion = { id: number; source: "first_closing" | "board"; room_id: RoomId | null; earned_at: string; opened_at: string | null };
+export type BoardMeeting = { id: number; quarter: string; points: number; passed: boolean; max_drawdown_pct: string; held_at: string };
+export type Letter = { id: number; quarter: string; body: string; written_at: string; opens_at: string };
+
 export type CompanyData = {
   company: { name: string; founded_at: string };
   rules: RuleSet[];
@@ -76,5 +106,9 @@ export type CompanyData = {
   trades: Trade[];
   cashFlows: CashFlow[];
   reviews: DrawdownReview[];
+  growth: {
+    status: GrowthStatus; closings: MonthClosing[]; tradeReviews: TradeReview[]; followups: AccidentFollowup[];
+    promotions: Promotion[]; boards: BoardMeeting[]; letters: Letter[];
+  };
 };
 export type Backup = { format: 1; exported_at: string; tables: Record<string, unknown[]> };

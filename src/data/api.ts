@@ -1,7 +1,8 @@
 import type { SupabaseClient } from "@supabase/supabase-js";
 import type {
-  AccidentCode, Backup, CashFlow, CashFlowInput, CompanyData, CompanyStatus, Draft, DrawdownReview, HoldingInput, HoldingMemo,
-  Proposal, RuleInput, RuleSet, Trade, TradeInput,
+  AccidentCode, AccidentFollowup, Backup, BoardMeeting, CashFlow, CashFlowInput, ClosingInput, CompanyData, CompanyStatus, Draft, DrawdownReview,
+  Garden, Goals, GrowthStatus, HoldingInput, HoldingMemo, Letter, MonthClosing, Promotion, Proposal, RoomId, RuleInput, RuleSet, Trade, TradeInput,
+  TradeReview, TradeReviewInput,
 } from "./types";
 
 /** 읽을 칸과 정렬 기준. numeric은 정확도를 지키려고 문자열로 받는다. */
@@ -17,6 +18,13 @@ export const TABLES = {
   fx_rates: { key: "id", columns: "id,user_id,krw_per_usd::text,rate_date,created_at" },
   nav_points: { key: "id", columns: "id,user_id,equity::text,units::text,nav::text,cause,batch_id,cash_flow_id,trade_id,price_id,created_at,voided_at" },
   drawdown_reviews: { key: "id", columns: "id,user_id,body,nav::text,peak::text,created_at" },
+  growth: { key: "user_id", columns: "user_id,goal_office::text,goal_floor::text,goal_hq::text,building,garden,created_at" },
+  trade_reviews: { key: "trade_id", columns: "trade_id,user_id,premise,followed_plan,tag,lesson,created_at" },
+  accident_followups: { key: "trade_id", columns: "trade_id,user_id,prevention,created_at" },
+  promotions: { key: "id", columns: "id,user_id,source,source_key,room_id,earned_at,opened_at" },
+  month_closings: { key: "id", columns: "id,user_id,month,points_close,points_review,points_accident,equity::text,cash::text,net_deposits::text,nav::text,building,broker,mismatch_note,note,last_trade_id,closed_at" },
+  board_meetings: { key: "id", columns: "id,user_id,quarter,points,passed,max_drawdown_pct::text,held_at" },
+  letters: { key: "id", columns: "id,user_id,quarter,body,written_at,opens_at" },
 } as const;
 
 const PAGE = 1000;
@@ -53,6 +61,17 @@ export interface Api {
   recordInherited(holdings: HoldingInput[], requestId: string): Promise<void>;
   recordSplit(s: { ticker: string; newShares: number; oldShares: number; price: string; date: string }, requestId: string): Promise<void>;
   cancelTrade(id: number, reason: string): Promise<void>;
+
+  growthStatus(): Promise<GrowthStatus>;
+  setBuildingGoals(goals: Goals): Promise<void>;
+  saveTradeReview(tradeId: number, review: TradeReviewInput): Promise<void>;
+  saveAccidentFollowup(tradeId: number, prevention: string): Promise<void>;
+  /** 이미 결산한 달이면 저장된 결산을 돌려준다. */
+  closeMonth(month: string, input: ClosingInput): Promise<Pick<MonthClosing, "month" | "points_close" | "points_review" | "points_accident" | "building">>;
+  holdBoard(quarter: string): Promise<Pick<BoardMeeting, "quarter" | "points" | "passed">>;
+  openRoom(promotionId: number, room: RoomId): Promise<void>;
+  writeLetter(body: string): Promise<void>;
+  saveGarden(garden: Garden): Promise<void>;
 }
 
 export function createSupabaseApi(client: SupabaseClient): Api {
@@ -64,9 +83,10 @@ export function createSupabaseApi(client: SupabaseClient): Api {
 
   const readAll = async (table: keyof typeof TABLES): Promise<unknown[]> => {
     const rows: unknown[] = [];
+    const { key, columns }: { key: string; columns: string } = TABLES[table];
     for (;;) {
-      const { data, error } = await client.from(table).select(TABLES[table].columns)
-        .order(TABLES[table].key).range(rows.length, rows.length + PAGE - 1);
+      const { data, error } = await client.from(table).select(columns)
+        .order(key).range(rows.length, rows.length + PAGE - 1);
       if (error) throw error;
       rows.push(...data);
       if (data.length < PAGE) return rows;
@@ -95,8 +115,12 @@ export function createSupabaseApi(client: SupabaseClient): Api {
     async load() {
       const [company] = (await readAll("companies")) as CompanyData["company"][];
       if (!company) return null;
-      const [rules, status, proposals, trades, cashFlows, reviews] = await Promise.all([
+      const [
+        rules, status, proposals, trades, cashFlows, reviews, growthStatus, closings, tradeReviews, followups, promotions, boards, letters,
+      ] = await Promise.all([
         readAll("rule_sets"), this.companyStatus(), readAll("proposals"), readAll("trades"), readAll("cash_flows"), readAll("drawdown_reviews"),
+        this.growthStatus(), readAll("month_closings"), readAll("trade_reviews"), readAll("accident_followups"), readAll("promotions"), readAll("board_meetings"),
+        readAll("letters"),
       ]);
       return {
         company, status,
@@ -105,6 +129,15 @@ export function createSupabaseApi(client: SupabaseClient): Api {
         trades: (trades as Trade[]).sort((a, b) => b.trade_date.localeCompare(a.trade_date) || b.id - a.id),
         cashFlows: (cashFlows as CashFlow[]).sort((a, b) => b.id - a.id),
         reviews: (reviews as DrawdownReview[]).sort((a, b) => b.id - a.id),
+        growth: {
+          status: growthStatus,
+          closings: (closings as MonthClosing[]).sort((a, b) => b.month.localeCompare(a.month)),
+          tradeReviews: tradeReviews as TradeReview[],
+          followups: followups as AccidentFollowup[],
+          promotions: promotions as Promotion[],
+          boards: (boards as BoardMeeting[]).sort((a, b) => b.id - a.id),
+          letters: (letters as Letter[]).sort((a, b) => b.id - a.id),
+        },
       };
     },
     async exportAll() {
@@ -134,5 +167,15 @@ export function createSupabaseApi(client: SupabaseClient): Api {
     recordSplit: (s, p_request_id) => call("record_split", {
       p_ticker: s.ticker, p_new: s.newShares, p_old: s.oldShares, p_price: s.price, p_date: s.date, p_request_id }),
     cancelTrade: (p_id, p_reason) => call("cancel_trade", { p_id, p_reason }),
+
+    growthStatus: () => call("growth_status"),
+    setBuildingGoals: (p_goals) => call("set_building_goals", { p_goals }),
+    saveTradeReview: (p_trade_id, p_review) => call("save_trade_review", { p_trade_id, p_review }),
+    saveAccidentFollowup: (p_trade_id, p_prevention) => call("save_accident_followup", { p_trade_id, p_prevention }),
+    closeMonth: (p_month, p_input) => call("close_month", { p_month, p_input }),
+    holdBoard: (p_quarter) => call("hold_board", { p_quarter }),
+    openRoom: (p_promotion_id, p_room) => call("open_room", { p_promotion_id, p_room }),
+    writeLetter: (p_body) => call("write_letter", { p_body }),
+    saveGarden: (p_garden) => call("save_garden", { p_garden }),
   };
 }
