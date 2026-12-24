@@ -25,6 +25,8 @@ try {
   const open = async (options) => {
     const page = await (await browser.newContext({ locale: "ko-KR", ...options })).newPage();
     page.setDefaultTimeout(5_000);
+    // 창이 떠오르고 버튼이 움직이는 효과를 기다리지 않는다
+    await page.addInitScript(() => addEventListener("DOMContentLoaded", () => document.head.append(Object.assign(document.createElement("style"), { textContent: "* { transition: none !important } .win { animation: none !important }" }))));
     page.on("pageerror", (e) => problems.push(String(e)));
     // 400은 일부러 낸 오류(틀린 비밀번호, 사유 빠진 사고 기록)다
     page.on("console", (m) => { if (["error", "warning"].includes(m.type()) && !m.text().includes("status of 400")) problems.push(m.text()); });
@@ -82,7 +84,6 @@ try {
   await see(pc, /MSFT 비중은 7\.4\d%입니다/);
 
   await pc.locator('.tab-bar a[href="#approvals"]').click();
-  await click(pc, "매수 결재서 쓰기");
   const memo = {
     "티커": "aapl", "회사 이름": "애플", "금액 (달러)": "500", "최고 매수 단가 (달러)": "120",
     "사는 이유 1": "기기와 서비스를 함께 팔아 고객이 잘 떠나지 않는다.", "사는 이유 2": "현금을 꾸준히 번다.", "사는 이유 3": "가격이 내가 계산한 가치보다 싸다.",
@@ -90,9 +91,13 @@ try {
     "틀렸다고 인정할 조건 1": "서비스 매출이 두 분기 연속 줄어든다.", "최악의 경우 손실액 (달러)": "250", "회사가 받을 타격": "자본금의 2.5%",
   };
   for (let i = 1; i <= 3; i++) Object.assign(memo, { [`망할 이유 ${i}`]: `위험 ${i}`, [`${i}번에 대한 답변`]: `대응 ${i}` });
-  for (const [label, value] of Object.entries(memo)) await fill(pc, label, value);
-  await pc.getByLabel("빌린 돈이 아닙니다").check();
-  await pc.getByLabel(/무엇으로 돈을 버는지/).check();
+  const writeMemo = async (page, over = {}) => {
+    await click(page, "매수 결재서 쓰기");
+    for (const [label, value] of Object.entries({ ...memo, ...over })) await fill(page, label, value);
+    await page.getByLabel("빌린 돈이 아닙니다").check();
+    await page.getByLabel(/무엇으로 돈을 버는지/).check();
+  };
+  await writeMemo(pc);
   await shot(pc, "pc-proposal");
   await pc.getByRole("button", { name: /제출/ }).click();
   await see(pc, "숙성 중");
@@ -217,6 +222,64 @@ try {
   await phone.reload();
   await see(phone, "정원 저장");
   await checkLayout(phone, "phone", "rooms");
+
+  // ── AI 심사역: 출입증, 반론, 고쳐 쓰기, 지난 반론 ──
+  await phone.locator('.tab-bar a[href="#rules"]').click();
+  await click(phone, "출입증 만들기");
+  const pass = await phone.getByLabel("새 출입증").inputValue();
+  assert.match(pass, /^[0-9a-f]{64}$/);
+  await phone.getByLabel("새 출입증").evaluate((e) => { e.value = "사진에는 남기지 않음"; });
+  await checkLayout(phone, "phone", "reviewer-desk");
+  const reviewer = async (name, body = {}) => {
+    const res = await fetch(`${emulator.url}/rest/v1/rpc/${name}`, {
+      method: "POST", headers: { apikey: "public-test-key", "content-type": "application/json", "x-reviewer-token": pass }, body: JSON.stringify(body) });
+    return { status: res.status, body: await res.json() };
+  };
+  await pc.goto(`${emulator.url}/#approvals`);
+  await pc.reload();
+  await writeMemo(pc, { "티커": "amzn", "회사 이름": "아마존", "금액 (달러)": "200" });
+  await pc.getByRole("button", { name: /제출/ }).click();
+  await pc.getByRole("button", { name: /AMZN/ }).click();
+  await see(pc, "반대 심사역이 매일 저녁 8시 38분쯤 읽습니다.");
+  const inbox = await reviewer("reviewer_inbox");
+  assert.deepEqual(inbox.body.proposals.map((p) => p.ticker), ["AMZN"]);
+  const points = [
+    { field: "reasons", claim: "이유 1과 2는 지금 잘한다는 말일 뿐이다", detail: "앞으로도 이긴다는 근거가 없다. 경쟁사가 값을 내렸을 때 고객이 남는지 적지 않았다.", sources: [] },
+    { field: "bear_cases", claim: "클라우드 투자 부담이 빠졌다", detail: "설비 투자가 현금을 얼마나 줄이는지 따지지 않았다. 공시에는 투자가 늘고 있다고 적혀 있다.",
+      sources: [{ title: "Form 10-K, 연간 보고서", url: "https://www.sec.gov/example", opened: true }, { title: "투자 확대를 다룬 기사", url: "https://news.example.com/a", opened: false }] },
+    { field: "exit_conditions", claim: "매도 조건의 기간이 늦다", detail: "두 분기를 기다리면 최악의 손실로 적은 금액을 넘을 수 있다.", sources: [] },
+  ];
+  const [read] = inbox.body.proposals;
+  assert.equal((await reviewer("reviewer_file", { p_proposal: read.id, p_submitted_at: read.submitted_at, p_points: points })).status, 200);
+  await pc.reload();
+  await pc.getByRole("button", { name: /AMZN/ }).click();
+  await see(pc, points[1].claim);
+  assert.equal(await pc.locator(".ai-points > li").count(), 3);
+  await checkLayout(pc, "pc", "review");
+  await phone.locator('.tab-bar a[href="#approvals"]').click();
+  await phone.reload();
+  await phone.getByRole("button", { name: /AMZN/ }).click();
+  await see(phone, points[1].claim);
+  await checkLayout(phone, "phone", "review");
+  await phone.getByRole("button", { name: /고쳐/ }).click();
+  await phone.getByRole("button", { name: /^제출하고/ }).waitFor(); // 고치는 동안에도 반론이 보인다
+  await see(phone, points[1].claim);
+  await checkLayout(phone, "phone", "review-editing");
+  await fill(phone, "왜 지금인가요?", "설비 투자 계획까지 확인했다.");
+  await phone.getByRole("button", { name: /^제출하고/ }).click();
+  await phone.getByRole("button", { name: /AMZN/ }).click();
+  await phone.getByText("지난 반론 1건").click();
+  await see(phone, points[1].claim);
+  await checkLayout(phone, "phone", "review-past");
+  await phone.locator('.tab-bar a[href="#rules"]').click();
+  await see(phone, "1 / 10건");
+  assert.equal(await phone.getByLabel("새 출입증").count(), 0);
+  await click(phone, "출입증 없애기");
+  await click(phone, "정말 없애기");
+  await see(phone, "출근 전");
+  const blocked = await reviewer("reviewer_inbox");
+  assert.deepEqual([blocked.status, blocked.body.message], [400, "invalid_pass"]);
+
   await phone.locator('.tab-bar a[href="#capital"]').click();
   await phone.reload();
   await see(phone, "자본금 현황"); // 다시 열어도 로그인과 기록이 남아 있다

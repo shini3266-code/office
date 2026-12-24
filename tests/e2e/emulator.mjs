@@ -30,10 +30,17 @@ export async function startEmulator() {
   const user = await connect(name);
   await user.query("select set_config('request.jwt.claim.sub', $1, false)", [userId]);
   await user.query("set role authenticated");
+  const guest = await connect(name);
+  await guest.query("set role anon");
 
   // 연결이 하나라서 요청을 차례로 처리한다
   let last = Promise.resolve();
-  const query = (sql, values) => (last = last.catch(() => {}).then(() => user.query(sql, values)));
+  const query = (sql, values, headers) => (last = last.catch(() => {}).then(async () => {
+    // 로그인 토큰이 없는 요청은 PostgREST처럼 anon으로 처리하고 헤더를 넘긴다
+    if (headers.authorization?.startsWith("Bearer eyJ")) return user.query(sql, values);
+    await guest.query("select set_config('request.headers', $1, false)", [JSON.stringify(headers)]);
+    return guest.query(sql, values);
+  }));
 
   let dist;
   const server = createServer(async (req, res) => {
@@ -55,14 +62,14 @@ export async function startEmulator() {
         const fn = pg.escapeIdentifier(url.pathname.slice(13));
         const keys = Object.keys(body);
         const values = keys.map((k) => (body[k] !== null && typeof body[k] === "object" ? JSON.stringify(body[k]) : body[k]));
-        const { rows } = await query(`select to_jsonb(r) as r from public.${fn}(${keys.map((k, i) => `${pg.escapeIdentifier(k)} => $${i + 1}`)}) r`, values);
+        const { rows } = await query(`select to_jsonb(r) as r from public.${fn}(${keys.map((k, i) => `${pg.escapeIdentifier(k)} => $${i + 1}`)}) r`, values, req.headers);
         return send(200, rows[0]?.r ?? null);
       }
       if (url.pathname.startsWith("/rest/v1/")) {
         const q = url.searchParams;
         const columns = q.get("select").split(",").map((c) => (c.endsWith("::text") ? `${c} as ${c.slice(0, -6)}` : c)).join(", ");
         const { rows } = await query(`select coalesce(jsonb_agg(to_jsonb(t)), '[]') as r from (select ${columns} from public.${pg.escapeIdentifier(url.pathname.slice(9))}
-          order by ${pg.escapeIdentifier(q.get("order").split(".")[0])} limit $1 offset $2) t`, [Number(q.get("limit") ?? 1000), Number(q.get("offset") ?? 0)]);
+          order by ${pg.escapeIdentifier(q.get("order").split(".")[0])} limit $1 offset $2) t`, [Number(q.get("limit") ?? 1000), Number(q.get("offset") ?? 0)], req.headers);
         return send(200, rows[0].r);
       }
       const file = url.pathname === "/" ? "/index.html" : url.pathname;
@@ -82,7 +89,7 @@ export async function startEmulator() {
     async stop() {
       server.closeAllConnections();
       await new Promise((resolve) => server.close(resolve));
-      await Promise.all([admin.end(), user.end()]);
+      await Promise.all([admin.end(), user.end(), guest.end()]);
       stopPostgres();
     },
   };
