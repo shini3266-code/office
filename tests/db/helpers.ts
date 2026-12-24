@@ -75,3 +75,25 @@ export const voidPrices = async (u: User, batch?: string) =>
   rpc(u.db, "void_prices", { p_batch: batch ?? (await status(u)).price_entries[0].batch_id, p_reason: "오타" });
 export const correct = (u: User, p_id: string, p_amount: string) =>
   rpc(u.db, "correct_cash_flow", { p_id, p_amount, p_reason: "금액 오타" });
+
+// 성장 ----------------------------------------------------------------------
+
+/** 창업일을 정해 두면 달력을 마음대로 고를 수 있다. */
+export const foundedAt = (db: Db, u: User, at: string) => db.admin.query("update companies set founded_at = $2 where user_id = $1", [u.id, at]);
+export const setGoals = (u: User, office = "20000", floor = "50000", hq = "100000") =>
+  rpc(u.db, "set_building_goals", { p_goals: { office, floor, hq } });
+/** 앱의 기록과 똑같은 증권사 잔고 */
+export const broker = async (u: User) => {
+  const s = await status(u);
+  return { cash: s.cash, holdings: s.positions.map((p: any) => ({ ticker: p.ticker, quantity: p.quantity })) };
+};
+/** 정한 시각(now)에 결산한다. 현재가는 그날 새로 입력한 것으로 맞춘다. */
+export async function closeMonth(db: Db, u: User, month: string, now: string, over: Record<string, unknown> = {}, fresh = true) {
+  if (fresh) await db.admin.query("update prices set price_date = ($2::timestamptz at time zone 'America/New_York')::date where user_id = $1", [u.id, now]);
+  return rpc(db.admin, "_close_month", { p_user: u.id, p_month: month, p_input: { ...(await broker(u)), note: "차분한 한 달", ...over }, p_now: now });
+}
+export const reviewTrade = (u: User, id: number, over = {}) =>
+  rpc(u.db, "save_trade_review", { p_trade_id: id, p_review: { premise: "partly", followed_plan: true, tag: "sold_early", lesson: "조건을 더 구체적으로 적는다", ...over } });
+export const followUp = (u: User, id: number, p_prevention = "앱을 열기 전에 결재서부터 쓴다") =>
+  rpc(u.db, "save_accident_followup", { p_trade_id: id, p_prevention });
+export const points = (c: any) => [c.points_close, c.points_review, c.points_accident];
