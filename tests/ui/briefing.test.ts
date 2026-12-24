@@ -1,7 +1,7 @@
 import { readdirSync, readFileSync } from "node:fs";
 import { join } from "node:path";
 import { expect, test } from "vitest";
-import { VACANT_DEPTS } from "../../company.config";
+import { UNLOCKABLE } from "../../company.config";
 import { answer, briefing, deptReport, officeEvents, roomLights } from "../../src/office/briefing";
 import { companyData, position, proposal, tradeRow } from "./setup";
 
@@ -73,7 +73,7 @@ test("브리핑은 해야 할 일을 빠짐없이 모은다", () => {
 test("방마다 상태등이 있고 공실은 공실로 표시한다", () => {
   const lights = roomLights(companyData({ proposals: [proposal()] }), NOW);
   expect(Object.keys(lights)).toHaveLength(12);
-  expect([lights.strategy1, lights.review, ...VACANT_DEPTS.map((d) => lights[d])]).toEqual(["할 일", "평온", ...VACANT_DEPTS.map(() => "공실")]);
+  expect([lights.strategy1, lights.review, ...UNLOCKABLE.map((d) => lights[d])]).toEqual(["할 일", "평온", ...UNLOCKABLE.map(() => "공실")]);
   expect(deptReport("qa", companyData(), NOW)).toContain("결재서가 없습니다");
 });
 

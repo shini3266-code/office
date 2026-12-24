@@ -1,5 +1,5 @@
 // 실제 기록을 직원의 말로 바꾼다. 여기 없는 말은 직원이 하지 않는다.
-import { DEPARTMENTS, VACANT_DEPTS } from "../../company.config";
+import { DEPARTMENTS, UNLOCKABLE } from "../../company.config";
 import { accidentText } from "../data/accidents";
 import { num, usd } from "../data/format";
 import type { CompanyData, Proposal } from "../data/types";
@@ -87,7 +87,7 @@ export function answer(question: string, data: CompanyData, now: Date): { deptId
   const words: string[] = question.toUpperCase().match(/[A-Z][A-Z0-9.-]*/g) ?? [];
   const held = data.status.positions.find((p) => words.includes(p.ticker));
   if (held) return { deptId: "ops", text: `${held.ticker} 비중은 ${held.weight_pct}%입니다. 사규 한도는 ${num(data.rules[0].max_position_pct)}%입니다.` };
-  const room = DEPARTMENTS.find((d) => !VACANT_DEPTS.includes(d.id) && question.includes(d.name));
+  const room = DEPARTMENTS.find((d) => !UNLOCKABLE.includes(d.id) && question.includes(d.name));
   const deptId = room?.id ?? TOPICS.find(([re]) => re.test(question))?.[1];
   if (deptId) return { deptId, text: deptReport(deptId, data, now) };
   return {
@@ -103,5 +103,5 @@ export function roomLights(data: CompanyData, now: Date): Record<string, Light> 
     finance: stale(data).length > 0,
     secretary: noMemo(data).length > 0 || pick(data, now, "만료").length > 0,
   };
-  return Object.fromEntries(DEPARTMENTS.map((d) => [d.id, VACANT_DEPTS.includes(d.id) ? "공실" : busy[d.id] ? "할 일" : "평온"]));
+  return Object.fromEntries(DEPARTMENTS.map((d) => [d.id, UNLOCKABLE.includes(d.id) ? "공실" : busy[d.id] ? "할 일" : "평온"]));
 }

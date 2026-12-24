@@ -106,6 +106,18 @@ details summary { min-height: 44px; padding: 10px 0; font-size: 14px; font-weigh
 @keyframes stamp { from { opacity: 0; transform: scale(1.8) rotate(-8deg); } to { opacity: 1; transform: none; } }
 @media (prefers-reduced-motion: reduce) { .stamps li.on { animation: none; } }
 
+.pick-list { display: grid; gap: 10px; }
+.pick-list button { display: grid; min-height: 60px; grid-template-columns: 34px minmax(0, 1fr); gap: 0 10px; align-items: center; padding: 10px 14px; border: 2px solid var(--ink); border-radius: 10px; background: white; color: var(--ink); text-align: left; cursor: pointer; }
+.pick-list button:hover { background: var(--pink-bg); }
+.pick-list i { grid-row: span 2; font-size: 22px; font-style: normal; }
+.pick-list small { color: var(--ink-soft); font-size: 12px; }
+.timeline { display: grid; gap: 12px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.timeline li { display: grid; grid-template-columns: 26px minmax(0, 1fr) auto; gap: 8px; }
+.timeline small, .tally small { color: var(--ink-soft); font-size: 12px; }
+.tally { display: grid; gap: 8px; margin: 0; padding: 0; list-style: none; font-size: 14px; }
+.tally li { display: flex; justify-content: space-between; gap: 10px; }
+.letter { white-space: pre-wrap; overflow-wrap: anywhere; font-size: 14px; line-height: 1.7; }
+
 /* 휴대폰: 탭 줄은 화면 아래에 붙이고, 누르는 곳은 44px 이상 */
 @media (max-width: 720px) {
   .with-tabs { padding-bottom: calc(84px + env(safe-area-inset-bottom)); }

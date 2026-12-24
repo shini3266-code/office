@@ -4,7 +4,7 @@ import { seoulDate } from "../data/time";
 import type { CompanyData } from "../data/types";
 import Building from "./Building";
 
-const signed = (value: string) => (value.startsWith("-") ? usd(value) : `+${usd(value)}`);
+export const signed = (value: string) => (value.startsWith("-") ? usd(value) : `+${usd(value)}`);
 
 /** 그 분기의 달마다 받은 점수 */
 export function QuarterDots({ data, quarter, now }: { data: CompanyData; quarter: string; now: Date }) {

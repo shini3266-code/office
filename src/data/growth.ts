@@ -1,4 +1,5 @@
 // 성장 기록의 이름과 표시용 계산. 점수, 승급, 승진은 서버가 판정한다.
+import { DEPARTMENTS, UNLOCKABLE } from "../../company.config";
 import type { CompanyData, GrowthStatus, LessonTag, MonthClosing, RoomId, TradeReview } from "./types";
 
 export const RANKS = ["수습 대표", "대표", "책임 대표", "수석 대표", "총괄 대표", "회장"];
@@ -11,9 +12,8 @@ export const LESSONS: Record<LessonTag, string> = {
   reacted_to_news: "뉴스나 분위기에 휩쓸렸다",
   as_planned: "계획대로 했다",
 };
-export const ROOM_NAMES: Record<RoomId, string> = {
-  brand: "기록 보관실", strategy2: "교육실", reels: "역사관", carousel: "서한실", partner: "옥상 정원",
-};
+export const ROOM_IDS = UNLOCKABLE as RoomId[];
+export const roomInfo = (id: RoomId) => DEPARTMENTS.find((d) => d.id === id)!;
 export const TO_BUILDING = ["원룸으로", "사무실로", "한 층으로", "사옥으로"];
 const OPENED: Record<RoomId, string> = {
   brand: "기록 보관실을", strategy2: "교육실을", reels: "역사관을", carousel: "서한실을", partner: "옥상 정원을",

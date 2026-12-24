@@ -1,6 +1,6 @@
 // 사무실 설정: 방 이름, 직원, 대표 캐릭터.
 // 부서 id와 12개라는 수는 사무실 배치(4열 × 3행)에 묶여 있어 바꾸지 않는다.
-// 방마다 팀장(lead)은 한 명이고, 공실에는 직원을 두지 않는다.
+// 방마다 팀장(lead)은 한 명이고, 열지 않은 방의 직원은 나오지 않는다.
 
 /** 대표(나) */
 export const CEO_PROFILE = {
@@ -16,21 +16,21 @@ export const CEO_PROFILE = {
 /** task: 하는 일 */
 export const DEPARTMENTS = [
   { id: "research", name: "애널리스트실", short: "analyst.lab", icon: "🔎", task: "사는 이유를 3문장으로 요구합니다" },
-  { id: "brand", name: "공실", short: "vacant", icon: "🔒", task: "비어 있습니다" },
+  { id: "brand", name: "기록 보관실", short: "archive", icon: "🗄️", task: "지난 결산과 복기를 모아 둡니다" },
   { id: "strategy1", name: "투자위원회", short: "committee.room", icon: "⚖️", task: "왜 지금, 이 가격, 이 비중인지 묻습니다" },
   { id: "qa", name: "반대 심사실", short: "devil.advocate", icon: "🧐", task: "망할 이유 3가지와 답변을 요구합니다" },
-  { id: "strategy2", name: "공실", short: "vacant", icon: "🔒", task: "비어 있습니다" },
-  { id: "reels", name: "공실", short: "vacant", icon: "🔒", task: "비어 있습니다" },
-  { id: "carousel", name: "공실", short: "vacant", icon: "🔒", task: "비어 있습니다" },
-  { id: "partner", name: "공실", short: "vacant", icon: "🔒", task: "비어 있습니다" },
+  { id: "strategy2", name: "교육실", short: "study.room", icon: "📚", task: "자주 적은 교훈을 셉니다" },
+  { id: "reels", name: "역사관", short: "history", icon: "🏛️", task: "회사가 걸어온 길을 보여줍니다" },
+  { id: "carousel", name: "서한실", short: "letters", icon: "✉️", task: "1년 뒤의 나에게 쓴 편지를 맡아 둡니다" },
+  { id: "partner", name: "옥상 정원", short: "roof.garden", icon: "🌿", task: "고양이와 장식을 돌봅니다" },
   { id: "finance", name: "재무팀", short: "finance.desk", icon: "💰", task: "자본금과 수수료, 세금을 기록합니다" },
   { id: "review", name: "감사실", short: "audit.office", icon: "🗂️", task: "결재 없는 매매를 기록합니다" },
   { id: "ops", name: "리스크 관리실", short: "risk.control", icon: "🛡️", task: "비중, 현금, 손실 한도를 지킵니다" },
   { id: "secretary", name: "비서실", short: "secretary.desk", icon: "📋", task: "오늘 할 일을 정리합니다" },
 ];
 
-/** 직원이 없는 방. 2차에서 승진하면 하나씩 연다. */
-export const VACANT_DEPTS = ["brand", "strategy2", "reels", "carousel", "partner"];
+/** 승진할 때마다 하나씩 여는 방. 열기 전에는 직원이 없다. */
+export const UNLOCKABLE = ["brand", "strategy2", "reels", "carousel", "partner"];
 
 /** colors: 머리, 옷, 포인트 / thoughts: 혼잣말. 실제로 하지 않은 분석을 한 것처럼 쓰지 않는다. */
 export type StaffEntry = {

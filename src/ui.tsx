@@ -1,9 +1,10 @@
 import { useCallback, useEffect, useId, useRef, useState, type InputHTMLAttributes, type ReactNode, type TextareaHTMLAttributes } from "react";
 import { errorMessage } from "./data/errors";
 
-export function Win({ title, children, className = "" }: { title: string; children: ReactNode; className?: string }) {
+/** label을 주면 화면 낭독기가 찾을 수 있는 구역이 된다. */
+export function Win({ title, label, children, className = "" }: { title: string; label?: string; children: ReactNode; className?: string }) {
   return (
-    <section className={`win ${className}`}>
+    <section className={`win ${className}`} aria-label={label}>
       <div className="win-bar">
         <span>{title}</span>
         <span className="window-controls" aria-hidden="true">—　▢　✕</span>

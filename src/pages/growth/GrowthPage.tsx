@@ -6,7 +6,9 @@ import type { Goals } from "../../data/types";
 import type { Ctx } from "../../data/useCompany";
 import GrowthCard from "../../office/GrowthCard";
 import { ErrorNote, NumberField, useAction, Win } from "../../ui";
+import Board, { RoomPicker } from "./Board";
 import Closing, { type ClosingResult } from "./Closing";
+import Rooms from "./Rooms";
 
 export type PageProps = Ctx & { now: Date };
 
@@ -53,6 +55,7 @@ export default function GrowthPage(props: PageProps) {
       <div className="section-heading"><h2 className="page-title">회사 성장</h2><a className="btn btn-ghost" href="#office">← 오피스</a></div>
       <GrowthCard data={data} now={now} full />
       {done ? <Result {...done} /> : null}
+      {s.open_promotion_id ? <RoomPicker {...props} promotionId={s.open_promotion_id} /> : null}
       {s.goals ? null : (
         <Win title="🎯 건물 목표 정하기">
           <p className="lead">순자산이 목표에 닿으면 월 결산 때 건물이 커집니다. 한 번 얻은 건물은 순자산이 줄어도 그대로입니다.</p>
@@ -63,6 +66,8 @@ export default function GrowthPage(props: PageProps) {
       {s.goals && s.closable_month
         ? <Closing key={s.closable_month} {...props} month={s.closable_month} onDone={(result) => setDone({ result, moved: result.building > s.building })} />
         : null}
+      <Board {...props} />
+      <Rooms {...props} />
       {s.goals ? (
         <Win title="🎯 건물 목표">
           <p className="note">사무실 {usd(s.goals.office)} · 한 층 {usd(s.goals.floor)} · 사옥 {usd(s.goals.hq)}</p>

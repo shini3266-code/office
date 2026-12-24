@@ -1,5 +1,5 @@
 import { useEffect, useMemo, useRef, useState, type CSSProperties } from "react";
-import { DEPARTMENTS, VACANT_DEPTS } from "../../company.config";
+import { DEPARTMENTS, UNLOCKABLE } from "../../company.config";
 import { drawdown, usd } from "../data/format";
 import type { CompanyData } from "../data/types";
 import OfficeWorld from "../game/OfficeWorld";
@@ -10,7 +10,7 @@ import { Win } from "../ui";
 import GrowthCard from "./GrowthCard";
 import { answer, briefing, deptReport, officeEvents, roomLights } from "./briefing";
 
-const STAFFED = DEPARTMENTS.filter((d) => !VACANT_DEPTS.includes(d.id));
+const STAFFED = DEPARTMENTS.filter((d) => !UNLOCKABLE.includes(d.id));
 const QUICK = ["현황 보고", "승인 대기", "현금", "사고 기록", "회의 소집"];
 
 export default function Office({ engine, data, now }: { engine: Company; data: CompanyData; now: Date }) {
