@@ -2,6 +2,7 @@ import { useState, type ReactNode } from "react";
 import { CATS, closingPoints, DECOR, LESSONS, lessonRanking, monthName, quarterOf, roomInfo, ROOM_IDS, timeline } from "../../data/growth";
 import { seoulDate, seoulDay } from "../../data/time";
 import type { Cat, Decor, RoomId } from "../../data/types";
+import { useDraft } from "../../data/useDraft";
 import { ErrorNote, Field, Select, TextArea, useAction, Win } from "../../ui";
 import type { PageProps } from "./GrowthPage";
 
@@ -34,7 +35,7 @@ function History({ data }: PageProps) {
 }
 
 function Letters({ api, data, refresh, toast, now }: PageProps) {
-  const [body, setBody] = useState("");
+  const [{ body }, update, clear] = useDraft("office.letter", { body: "" });
   const { busy, error, run } = useAction();
   const { letters } = data.growth;
   const written = letters.some((l) => l.quarter === quarterOf(seoulDate(now)));
@@ -42,11 +43,12 @@ function Letters({ api, data, refresh, toast, now }: PageProps) {
     <>
       {written ? <p className="note">이번 분기 편지는 봉했습니다. 다음 분기에 또 쓸 수 있습니다.</p> : (
         <>
-          <TextArea label="1년 뒤의 나에게" rows={5} maxLength={5000} hint="봉하면 고칠 수 없고 1년 뒤에 열립니다" value={body} onValue={setBody} />
+          <TextArea label="1년 뒤의 나에게" rows={5} maxLength={5000} hint="봉하면 고칠 수 없고 1년 뒤에 열립니다" value={body} onValue={(v) => update({ body: v })} />
           <ErrorNote text={error} />
           <button className="btn" disabled={busy || !body.trim()} onClick={() => void run(async () => {
             await api.writeLetter(body.trim());
-            setBody("");
+            update({ body: "" });
+            clear();
             toast("편지를 봉했습니다");
             await refresh();
           })}>편지 봉하기</button>

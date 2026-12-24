@@ -63,7 +63,8 @@ function Report({ data, now, board }: { data: CompanyData; now: Date; board: Boa
       <h3 className="form-title">{quarterName(board.quarter)} 성적표</h3>
       <QuarterDots data={data} quarter={board.quarter} now={now} />
       <p className="stamp-total">{board.points}점 / 300점</p>
-      <p className="lead">{board.passed ? "240점을 넘어 승진 조건을 채웠습니다." : `승진은 240점부터입니다. 다음에 채울 것: ${left.join(", ")}`}</p>
+      <p className="lead">{board.passed ? "240점을 넘어 승진 조건을 채웠습니다." : left.length ? `승진은 240점부터입니다. 다음에 채울 것: ${left.join(", ")}`
+        : "창업한 분기라 세 달을 채우지 못했습니다. 다음 분기부터 승진할 수 있습니다."}</p>
       <p className="note">최대 하락 {drawdown(board.max_drawdown_pct)} · 운용 {signed(gain)} (참고용, 승진과 관계없음)</p>
       {lessons.length ? <><h4>이번 분기의 교훈</h4><ul className="brief-list">{lessons.map((t, i) => <li key={i}>{t}</li>)}</ul></> : null}
       {preventions.length ? <><h4>재발 방지책</h4><ul className="brief-list">{preventions.map((t, i) => <li key={i}>{t}</li>)}</ul></> : null}

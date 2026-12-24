@@ -4,6 +4,7 @@ import { errorDetail } from "../../data/errors";
 import { clean, num, usd } from "../../data/format";
 import { LESSONS, monthName } from "../../data/growth";
 import type { MonthClosing, Trade, TradeReviewInput } from "../../data/types";
+import { useDraft } from "../../data/useDraft";
 import type { Ctx } from "../../data/useCompany";
 import { ErrorNote, Field, NumberField, Select, TextArea, useAction, Win } from "../../ui";
 
@@ -18,27 +19,28 @@ const plain = (v: string) => {
 const differs = (typed: string | undefined, app: string) => !!typed?.trim() && plain(typed) !== plain(app);
 
 function ReviewForm({ trade, api, refresh, toast }: Ctx & { trade: Trade }) {
-  const [f, setF] = useState({ premise: "", plan: "", tag: "", lesson: "" });
+  const [f, update, clear] = useDraft(`office.review.${trade.id}`, { premise: "", plan: "", tag: "", lesson: "" });
   const { busy, error, run } = useAction();
   const ready = f.premise && f.plan && f.tag && f.lesson.trim();
   return (
     <fieldset className="row-card">
       <legend>{trade.ticker} {num(trade.quantity)}주 매도 · {trade.trade_date} · {usd(trade.price)}</legend>
       <div className="field-grid">
-        <Select label="산 근거가 맞았나요?" value={f.premise} onValue={(premise) => setF({ ...f, premise })}>
+        <Select label="산 근거가 맞았나요?" value={f.premise} onValue={(premise) => update({ premise })}>
           <option value="">골라 주세요</option><option value="yes">맞았다</option><option value="partly">일부만 맞았다</option><option value="no">틀렸다</option>
         </Select>
-        <Select label="매도 조건을 지켰나요?" value={f.plan} onValue={(plan) => setF({ ...f, plan })}>
+        <Select label="매도 조건을 지켰나요?" value={f.plan} onValue={(plan) => update({ plan })}>
           <option value="">골라 주세요</option><option value="yes">지켰다</option><option value="no">지키지 못했다</option>
         </Select>
-        <Select label="가장 큰 교훈" value={f.tag} onValue={(tag) => setF({ ...f, tag })}>
+        <Select label="가장 큰 교훈" value={f.tag} onValue={(tag) => update({ tag })}>
           <option value="">골라 주세요</option>{Object.entries(LESSONS).map(([k, v]) => <option key={k} value={k}>{v}</option>)}
         </Select>
       </div>
-      <TextArea label="다음에 바꿀 점" value={f.lesson} onValue={(lesson) => setF({ ...f, lesson })} />
+      <TextArea label="다음에 바꿀 점" value={f.lesson} onValue={(lesson) => update({ lesson })} />
       <ErrorNote text={error} />
       <button type="button" className="btn" disabled={busy || !ready} onClick={() => void run(async () => {
         await api.saveTradeReview(trade.id, { premise: f.premise as TradeReviewInput["premise"], followed_plan: f.plan === "yes", tag: f.tag as TradeReviewInput["tag"], lesson: f.lesson.trim() });
+        clear();
         toast("복기를 저장했습니다");
         await refresh();
       })}>{trade.ticker} 복기 저장</button>
@@ -47,16 +49,17 @@ function ReviewForm({ trade, api, refresh, toast }: Ctx & { trade: Trade }) {
 }
 
 function FollowupForm({ trade, api, refresh, toast }: Ctx & { trade: Trade }) {
-  const [text, setText] = useState("");
+  const [{ text }, update, clear] = useDraft(`office.followup.${trade.id}`, { text: "" });
   const { busy, error, run } = useAction();
   return (
     <fieldset className="row-card">
       <legend>{trade.ticker} · {trade.trade_date}</legend>
       <p className="note">{accidentText(trade.accident_codes)}. 그때 적은 사유: {trade.accident_note}</p>
-      <Field label={`${trade.ticker} 재발 방지책`} hint="다음에 같은 상황이 오면 무엇을 다르게 할지 한 줄로" value={text} onValue={setText} />
+      <Field label={`${trade.ticker} 재발 방지책`} hint="다음에 같은 상황이 오면 무엇을 다르게 할지 한 줄로" value={text} onValue={(v) => update({ text: v })} />
       <ErrorNote text={error} />
       <button type="button" className="btn" disabled={busy || !text.trim()} onClick={() => void run(async () => {
         await api.saveAccidentFollowup(trade.id, text.trim());
+        clear();
         toast("재발 방지책을 저장했습니다");
         await refresh();
       })}>{trade.ticker} 재발 방지책 저장</button>
@@ -64,34 +67,49 @@ function FollowupForm({ trade, api, refresh, toast }: Ctx & { trade: Trade }) {
   );
 }
 
+const pick = (trades: Trade[], ids: number[]) => ids.flatMap((id) => trades.find((t) => t.id === id) ?? []);
+const Reviews = (ctx: Ctx) => pick(ctx.data.trades, ctx.data.growth.status.to_review).map((t) => <ReviewForm key={t.id} {...ctx} trade={t} />);
+const Followups = (ctx: Ctx) => pick(ctx.data.trades, ctx.data.growth.status.to_follow_up).map((t) => <FollowupForm key={t.id} {...ctx} trade={t} />);
+
+/** 결산할 달이 아닐 때도 남은 복기와 재발 방지책을 미리 쓴다. */
+export function Leftovers(ctx: Ctx) {
+  const { to_review, to_follow_up } = ctx.data.growth.status;
+  if (!to_review.length && !to_follow_up.length) return null;
+  return (
+    <Win title="✍️ 미리 쓰는 복기와 재발 방지책">
+      <p className="lead">지금 써 두면 다음 월 결산에서 바로 점수를 받습니다.</p>
+      <Reviews {...ctx} />
+      <Followups {...ctx} />
+    </Win>
+  );
+}
+
 export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string; onDone: (result: ClosingResult) => void }) {
   const { api, data, refresh } = ctx;
   const { status, trades, growth } = data;
-  const key = `office.closing.${month}`;
-  const [f, setF] = useState<Form>(() => {
-    try { return { ...EMPTY, ...JSON.parse(localStorage.getItem(key) ?? "{}") }; } catch { return EMPTY; }
-  });
+  const isHeld = (ticker: string) => status.positions.some((p) => p.ticker === ticker.trim().toUpperCase());
+  // 앱에 없던 종목을 그사이 기록했다면 적어 둔 수량을 원래 칸으로 옮긴다
+  const [f, update, clear] = useDraft<Form>(`office.closing.${month}`, EMPTY, (d) => ({
+    ...d,
+    quantities: { ...Object.fromEntries(d.extra.filter((x) => isHeld(x.ticker)).map((x) => [x.ticker.trim().toUpperCase(), x.quantity])), ...d.quantities },
+    extra: d.extra.filter((x) => !isHeld(x.ticker)),
+  }));
   const [serverDiff, setServerDiff] = useState(false);
   const { busy, error, run } = useAction();
   const name = monthName(month);
-  const update = (over: Partial<Form>) => {
-    const next = { ...f, ...over };
-    setF(next);
-    try { localStorage.setItem(key, JSON.stringify(next)); } catch { /* 저장 공간이 없으면 화면에만 남는다 */ }
-  };
+  const doubled = f.extra.filter((x) => isHeld(x.ticker)).map((x) => x.ticker.trim().toUpperCase());
 
   const stale = status.positions.filter((p) => p.price_stale).map((p) => p.ticker);
   const diffs = [
     ...(differs(f.cash, status.cash) ? [`현금: 앱 ${usd(status.cash)}, 증권사 ${usd(clean(f.cash))}`] : []),
     ...status.positions.filter((p) => differs(f.quantities[p.ticker], p.quantity)).map((p) => `${p.ticker}: 앱 ${num(p.quantity)}주, 증권사 ${clean(f.quantities[p.ticker])}주`),
-    ...f.extra.filter((x) => x.ticker.trim() && x.quantity.trim()).map((x) => `${x.ticker.trim().toUpperCase()}: 앱 0주, 증권사 ${clean(x.quantity)}주`),
+    ...f.extra.filter((x) => !isHeld(x.ticker) && x.ticker.trim() && x.quantity.trim()).map((x) => `${x.ticker.trim().toUpperCase()}: 앱 0주, 증권사 ${clean(x.quantity)}주`),
   ];
-  const pick = (ids: number[]) => ids.flatMap((id) => trades.find((t) => t.id === id) ?? []);
-  const toReview = pick(growth.status.to_review);
-  const toFollow = pick(growth.status.to_follow_up);
+  const toReview = pick(trades, growth.status.to_review);
+  const toFollow = pick(trades, growth.status.to_follow_up);
   const points = 40 + (toReview.length ? 0 : 30) + (toFollow.length ? 0 : 30);
   const left = [toReview.length ? `복기 ${toReview.length}건` : "", toFollow.length ? `재발 방지책 ${toFollow.length}건` : ""].filter(Boolean).join("과 ");
-  const filled = f.cash.trim() && status.positions.every((p) => f.quantities[p.ticker]?.trim()) && f.note.trim() && (!diffs.length || f.reason.trim());
+  const filled = f.cash.trim() && !doubled.length && status.positions.every((p) => f.quantities[p.ticker]?.trim()) && f.note.trim() && (!diffs.length || f.reason.trim());
 
   const finish = () => run(async () => {
     try {
@@ -104,7 +122,7 @@ export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string
         ...(diffs.length || serverDiff ? { mismatch_note: f.reason.trim() } : {}),
         note: f.note.trim(),
       });
-      try { localStorage.removeItem(key); } catch { /* 이미 저장했으니 남아도 괜찮다 */ }
+      clear();
       onDone(result);
       await refresh();
     } catch (e) {
@@ -135,6 +153,8 @@ export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string
         })}
       </div>
       <button type="button" className="link-btn" onClick={() => update({ extra: [...f.extra, { ticker: "", quantity: "" }] })}>앱에 없는 종목 더하기</button>
+      {f.extra.map((_, i) => <button key={i} type="button" className="link-btn" onClick={() => update({ extra: f.extra.filter((_, j) => j !== i) })}>더한 종목 {i + 1} 빼기</button>)}
+      {doubled.map((t) => <p key={t} className="note warn">{t}은(는) 위에 이미 칸이 있습니다. 더한 종목에서 빼 주세요.</p>)}
       {diffs.length || serverDiff ? (
         <div className="row-card">
           <div className="note warn">앱의 기록과 다릅니다.<ul>{diffs.map((d) => <li key={d}>{d}</li>)}</ul></div>
@@ -145,10 +165,10 @@ export default function Closing({ month, onDone, ...ctx }: Ctx & { month: string
       ) : null}
 
       <h3 className="form-title">2. 판 종목 복기</h3>
-      {toReview.length ? toReview.map((t) => <ReviewForm key={t.id} {...ctx} trade={t} />) : <p className="note">더 쓸 복기가 없습니다.</p>}
+      {toReview.length ? <Reviews {...ctx} /> : <p className="note">더 쓸 복기가 없습니다.</p>}
 
       <h3 className="form-title">3. 사고 재발 방지</h3>
-      {toFollow.length ? toFollow.map((t) => <FollowupForm key={t.id} {...ctx} trade={t} />) : <p className="note">더 쓸 재발 방지책이 없습니다.</p>}
+      {toFollow.length ? <Followups {...ctx} /> : <p className="note">더 쓸 재발 방지책이 없습니다.</p>}
 
       <h3 className="form-title">4. 마무리</h3>
       <TextArea label="한 달을 한 줄로 적으면" value={f.note} onValue={(note) => update({ note })} />

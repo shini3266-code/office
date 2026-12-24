@@ -136,3 +136,20 @@ test("사규를 고칠 수 있는 기간이면 이사회에서 사규집으로 �
   show({}, { board_quarter: "2027-01-01" }, { closings: quarter });
   expect(screen.getByRole("link", { name: "사규 고치러 가기" }).getAttribute("href")).toBe("#rules");
 });
+
+test("분기 중간에 창업해 세 달이 안 되면 다음 분기부터라고 알려준다", () => {
+  show({}, {}, { boards: [{ ...boards[0], points: 100, passed: false }], closings: [closing({ month: "2027-03-01" })] },
+    { company: { name: "나무투자", founded_at: "2027-03-03T00:00:00Z" } });
+  const text = screen.getByRole("region", { name: "2027년 1분기 성적표" }).textContent!;
+  expect(text).toContain("창업한 분기라 세 달을 채우지 못했습니다. 다음 분기부터 승진할 수 있습니다.");
+  expect(text).not.toContain("다음에 채울 것");
+});
+
+test("쓰던 편지는 화면을 다시 열어도 남아 있다", async () => {
+  const user = userEvent.setup();
+  const { unmount } = show({}, open("carousel"));
+  await user.type(screen.getByLabelText("1년 뒤의 나에게"), "쓰던 편지");
+  unmount();
+  show({}, open("carousel"));
+  expect(screen.getByLabelText<HTMLTextAreaElement>("1년 뒤의 나에게").value).toBe("쓰던 편지");
+});

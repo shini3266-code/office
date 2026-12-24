@@ -7,7 +7,7 @@ import type { Ctx } from "../../data/useCompany";
 import GrowthCard from "../../office/GrowthCard";
 import { ErrorNote, NumberField, useAction, Win } from "../../ui";
 import Board, { RoomPicker } from "./Board";
-import Closing, { type ClosingResult } from "./Closing";
+import Closing, { Leftovers, type ClosingResult } from "./Closing";
 import Rooms from "./Rooms";
 
 export type PageProps = Ctx & { now: Date };
@@ -65,7 +65,7 @@ export default function GrowthPage(props: PageProps) {
       )}
       {s.goals && s.closable_month
         ? <Closing key={s.closable_month} {...props} month={s.closable_month} onDone={(result) => setDone({ result, moved: result.building > s.building })} />
-        : null}
+        : <Leftovers {...props} />}
       <Board {...props} />
       <Rooms {...props} />
       {s.goals ? (

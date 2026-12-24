@@ -178,3 +178,59 @@ test("성장 화면은 주소로 열리고 오피스 탭이 선택된 것으로 
   expect(within(screen.getByRole("navigation")).getByRole("link", { name: /오피스/ }).getAttribute("aria-current")).toBe("page");
   expect(within(screen.getByRole("navigation")).getAllByRole("link")).toHaveLength(5);
 });
+
+test("앱에 없던 종목을 기록하고 돌아오면 원래 칸으로 옮겨져 한 번만 보낸다", async () => {
+  const user = userEvent.setup();
+  const closeMonth = vi.fn(async () => done);
+  show({}, dataWith({ closable_month: "2026-12-01" }));
+  await type(user, "증권사 현금 (달러)", "9000");
+  await type(user, "한 달을 한 줄로 적으면", "x");
+  await user.click(screen.getByRole("button", { name: "앱에 없는 종목 더하기" }));
+  await type(user, "더한 종목 1 티커", "tsla");
+  await type(user, "더한 종목 1 수량", "2");
+  cleanup();
+  show({ closeMonth }, dataWith({ closable_month: "2026-12-01" }, { status: { ...held, positions: [position({ ticker: "TSLA", quantity: "2" })] } }));
+  expect(screen.getByLabelText<HTMLInputElement>("TSLA 수량").value).toBe("2");
+  expect(screen.queryByLabelText("다른 이유")).toBeNull();
+  await user.click(screen.getByRole("button", { name: "12월 결산 마치기" }));
+  await waitFor(() => expect(closeMonth).toHaveBeenCalledWith("2026-12-01", { cash: "9000", holdings: [{ ticker: "TSLA", quantity: "2" }], note: "x" }));
+});
+
+test("더한 종목은 뺄 수 있고, 이미 있는 종목을 더하면 위 칸에 적으라고 알려준다", async () => {
+  const user = userEvent.setup();
+  show({}, dataWith({ closable_month: "2026-12-01" }, { status: held }));
+  for (const [label, value] of [["증권사 현금 (달러)", "9000"], ["AAPL 수량", "10"], ["한 달을 한 줄로 적으면", "x"]]) await type(user, label, value);
+  await user.click(screen.getByRole("button", { name: "앱에 없는 종목 더하기" }));
+  await type(user, "더한 종목 1 티커", "aapl");
+  await type(user, "더한 종목 1 수량", "10");
+  expect(screen.getByText("AAPL은(는) 위에 이미 칸이 있습니다. 더한 종목에서 빼 주세요.")).toBeTruthy();
+  const finish = screen.getByRole<HTMLButtonElement>("button", { name: "12월 결산 마치기" });
+  expect(finish.disabled).toBe(true);
+  await user.click(screen.getByRole("button", { name: "더한 종목 1 빼기" }));
+  expect(screen.queryByLabelText("더한 종목 1 티커")).toBeNull();
+  expect(finish.disabled).toBe(false);
+});
+
+test("쓰던 복기와 재발 방지책도 화면을 다시 열면 남아 있고, 저장하면 지워진다", async () => {
+  const user = userEvent.setup();
+  const data = dataWith({ closable_month: "2026-12-01", to_review: [7], to_follow_up: [8] },
+    { trades: [tradeRow({ id: 7, kind: "sell" }), tradeRow({ id: 8, ticker: "NVDA", accident_codes: ["no_approval"], accident_note: "급해서" })] });
+  const saveAccidentFollowup = vi.fn(async () => {});
+  show({}, data);
+  await type(user, "다음에 바꿀 점", "쓰던 복기");
+  await type(user, "NVDA 재발 방지책", "쓰던 방지책");
+  cleanup();
+  show({ saveAccidentFollowup }, data);
+  expect(screen.getByLabelText<HTMLInputElement>("다음에 바꿀 점").value).toBe("쓰던 복기");
+  await user.click(screen.getByRole("button", { name: "NVDA 재발 방지책 저장" }));
+  await waitFor(() => expect(saveAccidentFollowup).toHaveBeenCalledWith(8, "쓰던 방지책"));
+  cleanup();
+  show({}, data);
+  expect(screen.getByLabelText<HTMLInputElement>("NVDA 재발 방지책").value).toBe("");
+});
+
+test("결산할 달이 아니어도 남은 복기를 바로 쓸 수 있다", () => {
+  show({}, dataWith({ to_review: [7] }, { trades: [tradeRow({ id: 7, kind: "sell" })] }));
+  expect(screen.getByRole("button", { name: "AAPL 복기 저장" })).toBeTruthy();
+  expect(screen.queryByRole("button", { name: /결산 마치기/ })).toBeNull();
+});
