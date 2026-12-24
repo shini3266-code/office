@@ -164,5 +164,5 @@ test("반대 심사역은 남긴 반론 수만 말하고 하루 지난 반론은
   expect(told("2026-12-25T11:41:01Z")).toEqual([]);
   const old = companyData({ proposals: [proposal({ submitted_at: "2026-12-24T11:50:00Z" })], reviewer: reviewerData({}, [aiReview()]) });
   expect(told("2026-12-24T12:00:00Z", old)).toEqual([]);
-  expect(deptReport("qa", old, at("2026-12-24T12:00:00Z"))).toBe("반론할 매수 결재서가 없습니다.");
+  expect(deptReport("qa", old, at("2026-12-24T12:00:00Z"))).toBe("반론을 기다리는 매수 결재서가 1건 있습니다.");
 });

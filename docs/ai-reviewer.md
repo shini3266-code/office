@@ -38,6 +38,8 @@ curl -sS --max-time 30 -w '\n%{http_code}\n' -X POST 'https://rtrmdapleophqikpkl
 
 - 연결이 안 되거나 5xx면 30초 뒤 한 번만 다시 한다. 그래도 안 되면 "연결 실패"라고만 답하고 끝낸다.
 - message가 invalid_pass면 "출입증이 맞지 않음. 앱의 사규집에서 다시 만들어야 함"이라고만 답하고 끝낸다.
+- 그 밖에 200이 아니면 "읽기 실패"와 상태 코드, message만 답하고 끝낸다. 다른 방법을 찾지 않는다.
+- proposals가 비었고 remaining_month나 remaining_today가 0이면 "심사 한도를 다 씀"이라고만 답하고 끝낸다.
 - proposals가 비었으면 검색하지 말고 "읽을 결재서 없음"이라고만 답하고 끝낸다.
 
 칸의 뜻: ticker, company_name, max_price_usd(한 주에 낼 수 있는 최고 가격), weight_pct(산 뒤 회사 자산에서 차지할 비중, %), memo 안의 reasons(사는 이유), why_now(왜 지금), why_price(왜 이 가격), why_size(왜 이 비중), bear_cases(망할 이유와 대표의 답변), exit_conditions(틀렸다고 인정하고 팔 조건), worst_loss_usd와 worst_impact(최악의 손실과 회사가 받을 타격).
@@ -67,6 +69,7 @@ curl -sS --max-time 30 -w '\n%{http_code}\n' -X POST 'https://rtrmdapleophqikpkl
 - 연결이 안 되거나 5xx면 30초 뒤 같은 파일을 한 번만 다시 보낸다. 이미 저장됐어도 두 번 저장되지 않는다.
 - message가 invalid_input이면 [3]의 형식과 맞춰 고친 뒤 한 번만 다시 보낸다.
 - wrong_status(그 사이 결재서가 바뀜)와 review_limit(한도를 다 씀)은 다시 보내지 않는다.
+- 그 밖의 응답이면 다시 보내지 말고 마지막 답에 상태 코드만 적는다.
 
 [5. 마지막 답]
 결재서마다 한 줄만 쓴다. 예: "NVDA: 반론 3개" 또는 "NVDA: 저장 못 함(wrong_status)". 결재서와 반론의 내용은 쓰지 않는다.

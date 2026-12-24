@@ -89,6 +89,8 @@ export function deptReport(deptId: string, data: CompanyData, now: Date): string
       return drafts.length ? `작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("reasons")}건은 사는 이유가 덜 채워졌습니다.` : "작성 중인 매수 결재서가 없습니다.";
     case "qa": {
       const lines = rebuttals(data).map(rebutted);
+      const waiting = data.proposals.filter((p) => p.side === "buy" && p.status === "submitted").length - lines.length;
+      if (waiting) lines.push(`반론을 기다리는 매수 결재서가 ${waiting}건 있습니다.`);
       if (drafts.length) lines.unshift(`작성 중인 매수 결재서 ${drafts.length}건 가운데 ${lacking("bear_cases")}건은 망할 이유나 답변이 모자랍니다.`);
       return lines.join(" ") || "반론할 매수 결재서가 없습니다.";
     }

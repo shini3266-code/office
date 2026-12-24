@@ -200,7 +200,7 @@ test("형식이 다른 반론은 거절한다", async () => {
   const bad: [string, unknown][] = [
     ["2개", three().slice(1)], ["4개", [...three(), point()]], ["배열 아님", {}], ["빈 값", null], ["글자", [1, 2, 3]],
     ["빈 문장", three({ claim: " \n" })], ["긴 요점", three({ claim: "가".repeat(121) })], ["긴 설명", three({ detail: "가".repeat(601) })],
-    ["숫자 요점", three({ claim: 3 })], ["모르는 칸 이름", three({ field: "verdict" })], ["남는 칸", three({ rating: "buy" })],
+    ["숫자 요점", three({ claim: 3 })], ["모르는 칸 이름", three({ field: "verdict" })], ["빈 배열 칸", three({ field: [] })], ["칸 여러 개", three({ field: ["reasons", "why_now"] })], ["남는 칸", three({ rating: "buy" })],
     ["빠진 칸", [missing, point(), point()]], ["출처가 배열 아님", three({ sources: "https://a.com" })],
     ["출처 6개", three({ sources: Array(6).fill(src({}).sources[0]) })], ["http", three(src({ url: "http://a.com" }))],
     ["코드 주소", three(src({ url: "javascript:alert(1)" }))], ["줄 바꾼 주소", three(src({ url: "https://a.com/\nx" }))],

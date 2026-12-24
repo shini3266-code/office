@@ -41,7 +41,7 @@ export default function ReviewerDesk({ api, data, refresh, toast, now }: Ctx & {
   const late = has_pass && since && now.getTime() - Date.parse(since) > LATE;
   return (
     <Win title="🧐 AI 심사역">
-      <div className="section-heading"><h2>윤규아 반대 심사역</h2><span className={`mini-badge ${has_pass ? "mint" : "lav"}`}>{has_pass ? "근무 중" : "출근 전"}</span></div>
+      <div className="section-heading"><h2>윤규아 반대 심사역</h2><span className={`mini-badge ${has_pass ? "mint" : "lav"}`}>{!has_pass ? "출근 전" : last_seen_at ? "근무 중" : "첫 출근 전"}</span></div>
       <p className="lead">매일 저녁 승인을 기다리는 매수 결재서를 읽고 반론 3개를 남깁니다. 추천과 승인은 하지 않습니다.</p>
       <dl className="stat-grid">
         <div><dt>이번 달 심사</dt><dd>{used} / {month_limit}건</dd></div>
@@ -55,6 +55,7 @@ export default function ReviewerDesk({ api, data, refresh, toast, now }: Ctx & {
           {copyFailed ? <p className="note warn" role="alert">이 기기에서는 자동으로 복사하지 못했습니다. 위 칸을 길게 눌러 복사해 주세요.</p> : null}
         </>
       ) : null}
+      {has_pass && !pass && !last_seen_at ? <p className="note">출입증은 다시 볼 수 없습니다. 복사하지 못했다면 다시 만들어 주세요.</p> : null}
       <ErrorNote text={error} />
       {asking ? (
         <>

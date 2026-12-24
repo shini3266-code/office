@@ -71,7 +71,7 @@ begin
       v_ok := v_ok and coalesce(public._has_keys(x, array['claim', 'detail', 'field', 'sources']), false);
       exit when not v_ok;
       v_ok := public._short(x, 'claim', 120) and public._short(x, 'detail', 600) and jsonb_typeof(x -> 'sources') = 'array'
-        and x -> 'field' <@ '["reasons", "why_now", "why_price", "why_size", "bear_cases", "exit_conditions", "worst_case", "overall"]';
+        and jsonb_typeof(x -> 'field') = 'string' and x -> 'field' <@ '["reasons", "why_now", "why_price", "why_size", "bear_cases", "exit_conditions", "worst_case", "overall"]';
       exit when not v_ok;
       v_ok := jsonb_array_length(x -> 'sources') <= 5;
       exit when not v_ok;

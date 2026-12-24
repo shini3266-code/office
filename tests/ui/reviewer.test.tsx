@@ -163,3 +163,14 @@ test("72시간이 넘게 다녀가지 않으면 알리고 72시간이면 알리�
   desk({ has_pass: false, issued_at: null, last_seen_at: null });
   expect(warn()).toBeNull();
 });
+
+test("한 번도 다녀가지 않은 출입증은 다시 볼 수 없다고 알린다", () => {
+  const lost = () => screen.queryByText(/출입증은 다시 볼 수 없습니다/);
+  desk({ issued_at: "2026-12-24T23:00:00Z", last_seen_at: null });
+  expect(lost()).toBeTruthy();
+  expect(screen.getByText("첫 출근 전")).toBeTruthy();
+  cleanup();
+  desk({});
+  expect(lost()).toBeNull();
+  expect(screen.getByText("근무 중")).toBeTruthy();
+});
