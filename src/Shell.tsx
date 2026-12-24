@@ -8,17 +8,19 @@ import ApprovalRoom from "./pages/approvals/ApprovalRoom";
 import { displayState } from "./pages/approvals/state";
 import Capital from "./pages/Capital";
 import Founding from "./pages/Founding";
+import GrowthPage from "./pages/growth/GrowthPage";
 import Login from "./pages/Login";
 import Rulebook from "./pages/Rulebook";
 import Trades from "./pages/Trades";
 import { ErrorNote, useNow } from "./ui";
 
 const TABS = [["office", "🏢", "오피스"], ["approvals", "🖋️", "결재실"], ["rules", "📕", "사규집"], ["trades", "📒", "매매 기록"], ["capital", "💰", "자본금"]] as const;
-type Tab = (typeof TABS)[number][0];
+/** 회사 성장은 오피스에서 들어가는 화면이라 탭에 없다. */
+type Tab = (typeof TABS)[number][0] | "growth";
 
 /** 휴대폰에서는 결재실부터 연다. */
 const home = (): Tab => (window.matchMedia?.("(max-width: 720px)").matches ? "approvals" : "office");
-const fromHash = (): Tab => TABS.find(([id]) => `#${id}` === location.hash)?.[0] ?? home();
+const fromHash = (): Tab => (location.hash === "#growth" ? "growth" : TABS.find(([id]) => `#${id}` === location.hash)?.[0] ?? home());
 
 export default function Shell({ api }: { api: Api }) {
   const [signedIn, setSignedIn] = useState<boolean>();
@@ -74,11 +76,12 @@ export default function Shell({ api }: { api: Api }) {
         </header>
         <nav className="tab-bar" aria-label="화면 이동">
           {TABS.map(([id, icon, label]) => (
-            <a key={id} href={`#${id}`} aria-current={tab === id ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}{id === "approvals" && ready ? <i aria-label={`승인 가능 ${ready}건`}>{ready}</i> : null}</a>
+            <a key={id} href={`#${id}`} aria-current={tab === id || (tab === "growth" && id === "office") ? "page" : undefined}><span aria-hidden="true">{icon}</span>{label}{id === "approvals" && ready ? <i aria-label={`승인 가능 ${ready}건`}>{ready}</i> : null}</a>
           ))}
         </nav>
         <ErrorNote text={error} />
         {tab === "office" ? <Office engine={engine} data={data} now={now} /> : null}
+        {tab === "growth" ? <GrowthPage {...ctx} now={now} /> : null}
         {tab === "approvals" ? <ApprovalRoom {...ctx} now={now} /> : null}
         {tab === "rules" ? <Rulebook {...ctx} now={now} /> : null}
         {tab === "trades" ? <Trades {...ctx} now={now} /> : null}

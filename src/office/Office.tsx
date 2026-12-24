@@ -7,6 +7,7 @@ import type { Agent, Company, Snapshot } from "../game/sim";
 import { DEPT_LEAD } from "../game/staff";
 import { displayState } from "../pages/approvals/state";
 import { Win } from "../ui";
+import GrowthCard from "./GrowthCard";
 import { answer, briefing, deptReport, officeEvents, roomLights } from "./briefing";
 
 const STAFFED = DEPARTMENTS.filter((d) => !VACANT_DEPTS.includes(d.id));
@@ -70,6 +71,7 @@ export default function Office({ engine, data, now }: { engine: Company; data: C
         <a className="metric white" href="#capital"><span>최고점 대비</span><strong>{drawdown(s.drawdown_pct)}</strong></a>
         <a className="metric pink" href="#approvals"><span>승인 가능한 결재</span><strong>{ready}건</strong></a>
       </section>
+      <GrowthCard data={data} now={now} />
       <section className="live-grid">
         <div className="stack office-main">
           <OfficeWorld engine={engine} snap={snap} lights={lights} selectedId={selectedId} follow={follow} onSelect={(a) => setSelectedId(a.id)} />

@@ -1,5 +1,5 @@
 // 성장 기록의 이름과 표시용 계산. 점수, 승급, 승진은 서버가 판정한다.
-import type { CompanyData, GrowthStatus, LessonTag, RoomId, TradeReview } from "./types";
+import type { CompanyData, GrowthStatus, LessonTag, MonthClosing, RoomId, TradeReview } from "./types";
 
 export const RANKS = ["수습 대표", "대표", "책임 대표", "수석 대표", "총괄 대표", "회장"];
 export const BUILDINGS = ["원룸", "사무실", "한 층", "사옥"];
@@ -14,7 +14,7 @@ export const LESSONS: Record<LessonTag, string> = {
 export const ROOM_NAMES: Record<RoomId, string> = {
   brand: "기록 보관실", strategy2: "교육실", reels: "역사관", carousel: "서한실", partner: "옥상 정원",
 };
-const MOVED = ["원룸으로 이사", "사무실로 이사", "한 층으로 이사", "사옥으로 이사"];
+export const TO_BUILDING = ["원룸으로", "사무실로", "한 층으로", "사옥으로"];
 const OPENED: Record<RoomId, string> = {
   brand: "기록 보관실을", strategy2: "교육실을", reels: "역사관을", carousel: "서한실을", partner: "옥상 정원을",
 };
@@ -49,7 +49,7 @@ export function timeline({ company, growth }: CompanyData): { at: string; icon: 
   const byTime = [...growth.promotions].sort((a, b) => Date.parse(a.earned_at) - Date.parse(b.earned_at));
   return [
     { at: company.founded_at, icon: "🌱", text: `${company.name} 창업` },
-    ...oldest.filter((c, i) => c.building > (oldest[i - 1]?.building ?? 0)).map((c) => ({ at: c.closed_at, icon: "🏢", text: MOVED[c.building] })),
+    ...oldest.filter((c, i) => c.building > (oldest[i - 1]?.building ?? 0)).map((c) => ({ at: c.closed_at, icon: "🏢", text: `${TO_BUILDING[c.building]} 이사` })),
     ...byTime.map((p, i) => ({ at: p.earned_at, icon: "🎖️", text: `${RANKS[i + 1]}${i + 1 === 5 ? "으" : ""}로 승진` })),
     ...byTime.flatMap((p) => (p.room_id && p.opened_at ? [{ at: p.opened_at, icon: "🔑", text: `${OPENED[p.room_id]} 열었습니다` }] : [])),
   ].sort((a, b) => Date.parse(a.at) - Date.parse(b.at));
@@ -61,3 +61,5 @@ export const quarterMonths = (quarter: string): string[] => {
 };
 export const quarterName = (quarter: string) => `${quarter.slice(0, 4)}년 ${(Number(quarter.slice(5, 7)) + 2) / 3}분기`;
 export const monthName = (month: string) => `${Number(month.slice(5, 7))}월`;
+export const quarterOf = (month: string) => `${month.slice(0, 4)}-${String(Math.floor((Number(month.slice(5, 7)) - 1) / 3) * 3 + 1).padStart(2, "0")}-01`;
+export const closingPoints = (c: Pick<MonthClosing, "points_close" | "points_review" | "points_accident">) => c.points_close + c.points_review + c.points_accident;
