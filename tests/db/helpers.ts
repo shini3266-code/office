@@ -60,3 +60,13 @@ export async function approved(db: Db, u: User, draft: object): Promise<string> 
   await approve(u, id);
   return id;
 }
+
+export const trade = (u: User, over: Record<string, unknown>, requestId: string = randomUUID()) =>
+  rpc(u.db, "record_trade", {
+    p_trade: { kind: "buy", ticker: "AAA", trade_date: nyDate(), quantity: "1", price: "100", fee: "0", tax: "0", fx_rate: "1400", ...over },
+    p_request_id: requestId,
+  });
+export const inherit = (u: User, holdings: object[], requestId: string = randomUUID()) =>
+  rpc(u.db, "record_inherited", { p_holdings: holdings, p_request_id: requestId });
+export const split = (u: User, ticker: string, p_new: number, p_old: number, p_price: string, date = nyDate()) =>
+  rpc(u.db, "record_split", { p_ticker: ticker, p_new, p_old, p_price, p_date: date, p_request_id: randomUUID() });

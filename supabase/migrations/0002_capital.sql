@@ -7,7 +7,8 @@ create table public.trades (
   kind text not null check (kind in ('buy', 'sell', 'inherited', 'split')),
   ticker text not null,
   trade_date date not null,
-  quantity numeric not null check (quantity > 0),
+  -- 분할(split)은 늘거나 준 수량이라 음수일 수 있다.
+  quantity numeric not null check (quantity > 0 or kind = 'split'),
   price numeric not null default 0 check (price >= 0),
   fee numeric not null default 0 check (fee >= 0),
   tax numeric not null default 0 check (tax >= 0),
@@ -189,7 +190,9 @@ begin
     for t in
       select x.kind, x.quantity as q, x.price as p from public.trades x
       where x.user_id = p_user and x.ticker = v_ticker and x.canceled_at is null
-      order by x.trade_date, x.kind = 'sell', x.id
+      order by x.trade_date, x.kind = 'sell' and not exists (
+        select 1 from public.trades y where y.user_id = p_user and y.ticker = v_ticker and y.kind = 'split'
+          and y.canceled_at is null and y.trade_date = x.trade_date), x.id
     loop
       if t.kind = 'sell' then
         v_cost := case when v_qty > t.q then v_cost * (v_qty - t.q) / v_qty else 0 end;
@@ -360,7 +363,7 @@ declare
   v_last public.nav_points;
 begin
   select * into v_last from public.nav_points where user_id = v_user and voided_at is null order by id desc limit 1;
-  if v_last.batch_id is null
+  if v_last.cause is distinct from 'prices'
      or exists (select 1 from public.companies where user_id = v_user and peak_from_id >= v_last.id) then
     perform public._fail('has_later_records');
   end if;
